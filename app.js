@@ -1,0 +1,1231 @@
+/* Shop Ledger Suite — Phone Counting App (Phase 2: List Mode + Flow Mode & Keypad) */
+(function () {
+  "use strict";
+
+  const STORAGE_KEY = "sls_phone_counting_v1";
+  const THEME_KEY = "sls_counting_theme_v1";
+
+  const Calc = window.CountingCalc;
+
+  let session = null; // { formatVersion, exportId, businessDate, exportedAt, items[], hasUnexportedChanges, lastExportedAt }
+  let activeFilter = "all"; // "all" | "uncounted" | "counted"
+  let searchQuery = "";
+  let selectedRowId = null;
+  let pendingImportSession = null;
+  let toastTimer = null;
+
+  // Flow mode state
+  let mode = "list"; // "list" | "flow"
+  let flowQueue = []; // array of item indices into session.items
+  let flowPos = 0; // index into flowQueue
+  let flowEditMode = "idle"; // "idle" | "append" | "replace" | "clear"
+  let flowDraft = ""; // ASCII expression string being typed (e.g. "4*3+2")
+  let flowOverStockArmed = false;
+  let flowPendingKey = null; // key waiting for Add / Replace / Cancel modal
+  let flowUndoStack = []; // [{ itemIndex, prevEntries, flowPos }]
+
+  // DOM refs — List & Shell
+  const elListTopbar = document.getElementById("list-topbar");
+  const elHeaderDate = document.getElementById("header-date");
+  const elEmptyState = document.getElementById("empty-state");
+  const elEmptyError = document.getElementById("empty-error");
+  const elListView = document.getElementById("list-view");
+  const elFileInput = document.getElementById("file-import-input");
+  const elBtnImport = document.getElementById("btn-import");
+  const elBtnExport = document.getElementById("btn-export");
+  const elBtnInstall = document.getElementById("btn-install");
+  const elBtnEmptyImport = document.getElementById("btn-empty-import");
+  const elBtnTheme = document.getElementById("btn-theme");
+  let deferredInstallPrompt = null;
+  const elSearchInput = document.getElementById("search-input");
+  const elBtnSearchClear = document.getElementById("btn-search-clear");
+  const elCntAll = document.getElementById("cnt-all");
+  const elCntUncounted = document.getElementById("cnt-uncounted");
+  const elCntCounted = document.getElementById("cnt-counted");
+  const elProgressText = document.getElementById("progress-text");
+  const elProgressFill = document.getElementById("progress-bar-fill");
+  const elUnsavedBadge = document.getElementById("unsaved-badge");
+  const elItemList = document.getElementById("item-list");
+  const elListEmptyFilter = document.getElementById("list-empty-filter");
+
+  // DOM refs — Flow Mode
+  const elFlowView = document.getElementById("flow-view");
+  const elBtnFlowBack = document.getElementById("btn-flow-back");
+  const elBtnFlowPrev = document.getElementById("btn-flow-prev");
+  const elBtnFlowUndo = document.getElementById("btn-flow-undo");
+  const elFlowProgressLine = document.getElementById("flow-progress-line");
+  const elFlowProgressFill = document.getElementById("flow-progress-fill");
+  const elFlowSerial = document.getElementById("flow-serial");
+  const elFlowSize = document.getElementById("flow-size");
+  const elFlowAvail = document.getElementById("flow-avail");
+  const elFlowName = document.getElementById("flow-name");
+  const elFlowEarlier = document.getElementById("flow-earlier");
+  const elFlowExpr = document.getElementById("flow-expr");
+  const elFlowTotal = document.getElementById("flow-total");
+  const elFlowStatus = document.getElementById("flow-status");
+  const elKeyEquals = document.getElementById("key-equals");
+
+  // DOM refs — Modals & Toast
+  const elReplaceModal = document.getElementById("replace-modal");
+  const elReplaceBody = document.getElementById("replace-modal-body");
+  const elBtnReplaceCancel = document.getElementById("btn-replace-cancel");
+  const elBtnReplaceConfirm = document.getElementById("btn-replace-confirm");
+
+  const elCountedModal = document.getElementById("counted-modal");
+  const elCountedBody = document.getElementById("counted-modal-body");
+  const elBtnCountedAdd = document.getElementById("btn-counted-add");
+  const elBtnCountedReplace = document.getElementById("btn-counted-replace");
+  const elBtnCountedCancel = document.getElementById("btn-counted-cancel");
+
+  const elToast = document.getElementById("toast");
+
+  function showToast(msg) {
+    elToast.textContent = msg;
+    elToast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => elToast.classList.remove("show"), 2200);
+  }
+
+  function formatDisplayDate(iso) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return iso || "";
+    const parts = iso.split("-").map(Number);
+    const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+    if (Number.isNaN(dt.getTime())) return iso;
+    return dt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  function fmtQty(n) {
+    if (n === null || n === undefined || !Number.isFinite(n)) return "";
+    const isInt = Math.abs(n - Math.round(n)) < 1e-9;
+    return n.toLocaleString("en-IN", {
+      minimumFractionDigits: isInt ? 0 : 2,
+      maximumFractionDigits: 4
+    });
+  }
+
+  function prettifyExpr(expr) {
+    return String(expr || "")
+      .replace(/\*/g, " × ")
+      .replace(/\//g, " ÷ ")
+      .replace(/\+/g, " + ")
+      .replace(/-/g, " − ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function splitExprTopLevelPlus(expr) {
+    const s = Calc.normalizeExprText(expr);
+    if (!s) return [];
+    const parts = [];
+    let buf = "";
+    let depth = 0;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === "(") {
+        depth++;
+        buf += ch;
+      } else if (ch === ")") {
+        if (depth > 0) depth--;
+        buf += ch;
+      } else if (ch === "+" && depth === 0) {
+        const t = buf.trim();
+        if (t) parts.push(t);
+        buf = "";
+      } else {
+        buf += ch;
+      }
+    }
+    const tail = buf.trim();
+    if (tail) parts.push(tail);
+    return parts;
+  }
+
+  // ---------- Theme ----------
+  function applyTheme(theme) {
+    const isDark = theme === "dark";
+    if (isDark) {
+      document.documentElement.dataset.theme = "dark";
+    } else {
+      delete document.documentElement.dataset.theme;
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = isDark ? "#1E1C19" : "#F4F0E8";
+    try {
+      localStorage.setItem(THEME_KEY, isDark ? "dark" : "light");
+    } catch (_) {}
+  }
+
+  elBtnTheme.addEventListener("click", () => {
+    const isDark = document.documentElement.dataset.theme === "dark";
+    applyTheme(isDark ? "light" : "dark");
+  });
+
+  // ---------- Persistence ----------
+  function saveSession() {
+    if (!session) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+    } catch (err) {
+      showToast("Storage full — could not save to phone");
+    }
+  }
+
+  function loadSession() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.items)) return null;
+      return parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ---------- Import Validation ----------
+  function parseAndValidateImport(rawText) {
+    let data;
+    try {
+      data = JSON.parse(rawText);
+    } catch (_) {
+      return { ok: false, error: "This file is not valid JSON." };
+    }
+    if (!data || typeof data !== "object") {
+      return { ok: false, error: "Invalid count file format." };
+    }
+    if (data.format && data.format !== "shop-ledger-count") {
+      return { ok: false, error: "Not a Shop Ledger count file." };
+    }
+    if (Number(data.formatVersion) !== 1) {
+      return { ok: false, error: "Unsupported count file version." };
+    }
+    if (!data.exportId || !data.businessDate || !Array.isArray(data.items)) {
+      return { ok: false, error: "Count file is missing required fields (exportId, businessDate, or items)." };
+    }
+
+    const items = [];
+    for (let i = 0; i < data.items.length; i++) {
+      const it = data.items[i];
+      if (!it || typeof it !== "object") continue;
+      const baseEntries = Calc.normalizeEntries(Array.isArray(it.baseEntries) ? it.baseEntries : it.entries);
+      const entries = Calc.normalizeEntries(Array.isArray(it.entries) ? it.entries : baseEntries);
+      const avail = (it.availableStock !== null && it.availableStock !== undefined && Number.isFinite(Number(it.availableStock)))
+        ? Number(it.availableStock)
+        : null;
+      const baseCount = (it.baseCount !== null && it.baseCount !== undefined && Number.isFinite(Number(it.baseCount)))
+        ? Number(it.baseCount)
+        : (baseEntries.length > 0 ? Calc.evaluateEntries(baseEntries).total : null);
+
+      items.push({
+        rowId: String(it.rowId || ""),
+        itemId: String(it.itemId || ""),
+        serial: Number.isFinite(Number(it.serial)) ? Number(it.serial) : (i + 1),
+        name: String(it.name || "").trim(),
+        size: String(it.size || "").trim(),
+        sizeMl: (it.sizeMl !== null && it.sizeMl !== undefined && Number.isFinite(Number(it.sizeMl))) ? Number(it.sizeMl) : null,
+        availableStock: avail,
+        baseCount,
+        baseEntries,
+        entries
+      });
+    }
+
+    if (items.length === 0) {
+      return { ok: false, error: "This count file has no items." };
+    }
+
+    items.sort((a, b) => a.serial - b.serial);
+
+    return {
+      ok: true,
+      session: {
+        format: "shop-ledger-count",
+        formatVersion: 1,
+        exportId: String(data.exportId),
+        businessDate: String(data.businessDate),
+        exportedAt: data.exportedAt || null,
+        importedAt: new Date().toISOString(),
+        hasUnexportedChanges: false,
+        lastExportedAt: null,
+        items
+      }
+    };
+  }
+
+  function countChangedItems(sess) {
+    if (!sess || !Array.isArray(sess.items)) return 0;
+    let changed = 0;
+    for (const it of sess.items) {
+      const a = Calc.normalizeEntries(it.baseEntries).join("+");
+      const b = Calc.normalizeEntries(it.entries).join("+");
+      if (a !== b) changed++;
+    }
+    return changed;
+  }
+
+  function commitImportedSession(nextSession) {
+    session = nextSession;
+    mode = "list";
+    activeFilter = "all";
+    searchQuery = "";
+    selectedRowId = null;
+    flowUndoStack = [];
+    elSearchInput.value = "";
+    elBtnSearchClear.classList.add("hidden");
+    elEmptyError.classList.add("hidden");
+    saveSession();
+    render();
+    showToast(`Loaded ${session.items.length} items for ${formatDisplayDate(session.businessDate)}`);
+  }
+
+  function handleImportFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = parseAndValidateImport(String(reader.result || ""));
+      if (!res.ok) {
+        if (!session) {
+          elEmptyError.textContent = res.error;
+          elEmptyError.classList.remove("hidden");
+        } else {
+          showToast(res.error);
+        }
+        return;
+      }
+
+      const needsWarn = !!(session && session.hasUnexportedChanges);
+      if (needsWarn) {
+        pendingImportSession = res.session;
+        const ch = countChangedItems(session);
+        const dateLabel = formatDisplayDate(session.businessDate);
+        elReplaceBody.textContent = ch > 0
+          ? `You have ${ch} counted item${ch === 1 ? "" : "s"} from ${dateLabel} that have not been exported yet. Importing the new file will replace them.`
+          : `Your current counts from ${dateLabel} have not been exported yet. Importing the new file will replace them.`;
+        elReplaceModal.classList.remove("hidden");
+      } else {
+        commitImportedSession(res.session);
+      }
+    };
+    reader.onerror = () => {
+      showToast("Could not read selected file.");
+    };
+    reader.readAsText(file);
+  }
+
+  function triggerFilePicker() {
+    elFileInput.value = "";
+    elFileInput.click();
+  }
+
+  elBtnImport.addEventListener("click", triggerFilePicker);
+  elBtnEmptyImport.addEventListener("click", triggerFilePicker);
+  elFileInput.addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) handleImportFile(file);
+  });
+
+  elBtnReplaceCancel.addEventListener("click", () => {
+    pendingImportSession = null;
+    elReplaceModal.classList.add("hidden");
+  });
+
+  elBtnReplaceConfirm.addEventListener("click", () => {
+    const next = pendingImportSession;
+    pendingImportSession = null;
+    elReplaceModal.classList.add("hidden");
+    if (next) commitImportedSession(next);
+  });
+
+  // ---------- Search & Filters ----------
+  elSearchInput.addEventListener("input", () => {
+    searchQuery = elSearchInput.value.trim().toLowerCase();
+    elBtnSearchClear.classList.toggle("hidden", !searchQuery);
+    renderList();
+  });
+
+  elBtnSearchClear.addEventListener("click", () => {
+    elSearchInput.value = "";
+    searchQuery = "";
+    elBtnSearchClear.classList.add("hidden");
+    renderList();
+    elSearchInput.focus();
+  });
+
+  document.querySelectorAll(".filter-pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const f = btn.dataset.filter;
+      if (!f || f === activeFilter) return;
+      activeFilter = f;
+      document.querySelectorAll(".filter-pill").forEach((b) => {
+        const active = b.dataset.filter === activeFilter;
+        b.classList.toggle("is-active", active);
+        b.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      renderList();
+    });
+  });
+
+  // ==================== FLOW MODE LOGIC ====================
+  function getCurrentFlowItemIndex() {
+    if (!session || flowQueue.length === 0) return -1;
+    const clamped = Math.max(0, Math.min(flowPos, flowQueue.length - 1));
+    return flowQueue[clamped];
+  }
+
+  function getCurrentFlowItem() {
+    const idx = getCurrentFlowItemIndex();
+    return idx >= 0 && session ? session.items[idx] : null;
+  }
+
+  function resetFlowDraft() {
+    flowEditMode = "idle";
+    flowDraft = "";
+    flowOverStockArmed = false;
+    flowPendingKey = null;
+  }
+
+  function openFlowForItemIndex(targetItemIndex, visibleItemIndices) {
+    if (!session || !session.items.length) return;
+    flowQueue = Array.isArray(visibleItemIndices) && visibleItemIndices.length > 0
+      ? visibleItemIndices.slice()
+      : session.items.map((_, i) => i);
+    const pos = flowQueue.indexOf(targetItemIndex);
+    flowPos = pos >= 0 ? pos : 0;
+    selectedRowId = session.items[flowQueue[flowPos]].rowId;
+    resetFlowDraft();
+    mode = "flow";
+    render();
+  }
+
+  function exitFlowToList() {
+    const item = getCurrentFlowItem();
+    if (item) selectedRowId = item.rowId;
+    resetFlowDraft();
+    mode = "list";
+    render();
+    if (selectedRowId) {
+      const targetRow = elItemList.querySelector(`[data-row-id="${CSS.escape(selectedRowId)}"]`);
+      if (targetRow && typeof targetRow.scrollIntoView === "function") {
+        targetRow.scrollIntoView({ block: "center" });
+      }
+    }
+  }
+
+  function computeFlowPreview(item) {
+    const existing = Calc.normalizeEntries(item.entries);
+    const existingEval = Calc.evaluateEntries(existing);
+
+    if (flowEditMode === "idle") {
+      if (!existingEval.counted) {
+        return {
+          kind: "blank",
+          exprDisplay: "",
+          total: null,
+          entries: [],
+          valid: true,
+          overStock: false,
+          error: ""
+        };
+      }
+      const over = item.availableStock !== null && existingEval.ok && existingEval.total > item.availableStock + 1e-9;
+      return {
+        kind: "existing",
+        exprDisplay: existingEval.expr ? prettifyExpr(existingEval.expr) : "",
+        total: existingEval.ok ? existingEval.total : null,
+        entries: existing,
+        valid: existingEval.ok && Calc.isWholeNonNegative(existingEval.total),
+        overStock: over,
+        error: existingEval.ok ? "" : (existingEval.error || "Invalid")
+      };
+    }
+
+    if (flowEditMode === "clear") {
+      return {
+        kind: "blank",
+        exprDisplay: "",
+        total: null,
+        entries: [],
+        valid: true,
+        overStock: false,
+        error: ""
+      };
+    }
+
+    const draftTrim = flowDraft.trim();
+
+    if (flowEditMode === "append") {
+      const baseExpr = existing.join("+");
+      if (!draftTrim) {
+        const over = item.availableStock !== null && existingEval.ok && existingEval.total > item.availableStock + 1e-9;
+        return {
+          kind: "append-waiting",
+          exprDisplay: `${prettifyExpr(baseExpr)} +`,
+          total: existingEval.ok ? existingEval.total : null,
+          entries: existing,
+          valid: false,
+          overStock: over,
+          error: "Enter a number to add"
+        };
+      }
+      const addedParts = splitExprTopLevelPlus(draftTrim);
+      const combinedEntries = existing.concat(addedParts);
+      const ev = Calc.evaluateEntries(combinedEntries);
+      if (!ev.ok) {
+        return {
+          kind: "error",
+          exprDisplay: `${prettifyExpr(baseExpr)} + ${prettifyExpr(draftTrim)}`,
+          total: null,
+          entries: combinedEntries,
+          valid: false,
+          overStock: false,
+          error: ev.error || "Invalid expression"
+        };
+      }
+      if (!Calc.isWholeNonNegative(ev.total)) {
+        return {
+          kind: "invalid-num",
+          exprDisplay: `${prettifyExpr(baseExpr)} + ${prettifyExpr(draftTrim)}`,
+          total: ev.total,
+          entries: combinedEntries,
+          valid: false,
+          overStock: false,
+          error: "Whole numbers ≥ 0 only"
+        };
+      }
+      const over = item.availableStock !== null && ev.total > item.availableStock + 1e-9;
+      return {
+        kind: "valid",
+        exprDisplay: `${prettifyExpr(baseExpr)} + ${prettifyExpr(draftTrim)}`,
+        total: ev.total,
+        entries: combinedEntries,
+        valid: true,
+        overStock: over,
+        error: ""
+      };
+    }
+
+    // replace mode
+    if (!draftTrim) {
+      return {
+        kind: "blank",
+        exprDisplay: "",
+        total: null,
+        entries: [],
+        valid: true,
+        overStock: false,
+        error: ""
+      };
+    }
+    const entries = splitExprTopLevelPlus(draftTrim);
+    const ev = Calc.evaluateEntries(entries);
+    if (!ev.ok) {
+      return {
+        kind: "error",
+        exprDisplay: prettifyExpr(draftTrim),
+        total: null,
+        entries,
+        valid: false,
+        overStock: false,
+        error: ev.error || "Invalid expression"
+      };
+    }
+    if (!Calc.isWholeNonNegative(ev.total)) {
+      return {
+        kind: "invalid-num",
+        exprDisplay: prettifyExpr(draftTrim),
+        total: ev.total,
+        entries,
+        valid: false,
+        overStock: false,
+        error: "Whole numbers ≥ 0 only"
+      };
+    }
+    const over = item.availableStock !== null && ev.total > item.availableStock + 1e-9;
+    return {
+      kind: "valid",
+      exprDisplay: prettifyExpr(draftTrim),
+      total: ev.total,
+      entries,
+      valid: true,
+      overStock: over,
+      error: ""
+    };
+  }
+
+  function advanceFlow(delta) {
+    const nextPos = flowPos + delta;
+    if (nextPos < 0) return false;
+    if (nextPos >= flowQueue.length) {
+      resetFlowDraft();
+      renderFlow();
+      const totalCounted = session.items.filter(it => Calc.evaluateEntries(it.entries).counted).length;
+      showToast(`Reached end of list (${totalCounted} of ${session.items.length} counted)`);
+      return false;
+    }
+    flowPos = nextPos;
+    const item = getCurrentFlowItem();
+    if (item) selectedRowId = item.rowId;
+    resetFlowDraft();
+    renderFlow();
+    return true;
+  }
+
+  function commitFlowSaveAndNext() {
+    const itemIdx = getCurrentFlowItemIndex();
+    const item = getCurrentFlowItem();
+    if (!item) return;
+
+    // Idle with no changes -> just advance without mutating
+    if (flowEditMode === "idle") {
+      advanceFlow(1);
+      return;
+    }
+
+    const preview = computeFlowPreview(item);
+
+    // Reject invalid / negative / non-whole expressions
+    if (!preview.valid) {
+      flowOverStockArmed = false;
+      renderFlow(preview.error || "Invalid expression");
+      return;
+    }
+
+    // Over-stock requires a second "="
+    if (preview.overStock && !flowOverStockArmed) {
+      flowOverStockArmed = true;
+      renderFlow(`Total ${fmtQty(preview.total)} exceeds available (${fmtQty(item.availableStock)}) — press = again to save`);
+      return;
+    }
+
+    const prevEntries = Calc.normalizeEntries(item.entries);
+    const nextEntries = Calc.normalizeEntries(preview.entries);
+    const changed = prevEntries.join("+") !== nextEntries.join("+");
+
+    if (changed) {
+      flowUndoStack.push({
+        itemIndex: itemIdx,
+        prevEntries,
+        flowPos
+      });
+      if (flowUndoStack.length > 50) flowUndoStack.shift();
+
+      item.entries = nextEntries;
+      session.hasUnexportedChanges = true;
+      saveSession();
+    }
+
+    advanceFlow(1);
+  }
+
+  function performFlowUndo() {
+    if (!session || flowUndoStack.length === 0) return;
+    const snap = flowUndoStack.pop();
+    const item = session.items[snap.itemIndex];
+    if (!item) return;
+    item.entries = snap.prevEntries.slice();
+    session.hasUnexportedChanges = countChangedItems(session) > 0;
+    saveSession();
+
+    const qIdx = flowQueue.indexOf(snap.itemIndex);
+    if (qIdx >= 0) {
+      flowPos = qIdx;
+    }
+    selectedRowId = item.rowId;
+    resetFlowDraft();
+    renderFlow();
+    showToast(`Undid #${item.serial} ${item.name}`);
+  }
+
+  function promptAddOrReplace(item, keyChar) {
+    flowPendingKey = keyChar;
+    const ev = Calc.evaluateEntries(item.entries);
+    const curLabel = ev.ok ? fmtQty(ev.total) : item.entries.join("+");
+    elCountedBody.textContent = `#${item.serial} ${item.name} is already counted as ${curLabel}. Add to it or replace it?`;
+    elBtnCountedAdd.textContent = `Add (+${keyChar === "(" ? "(" : keyChar})`;
+    elBtnCountedReplace.textContent = `Replace (${keyChar})`;
+    elCountedModal.classList.remove("hidden");
+  }
+
+  elBtnCountedAdd.addEventListener("click", () => {
+    const k = flowPendingKey;
+    flowPendingKey = null;
+    elCountedModal.classList.add("hidden");
+    if (!k) return;
+    flowEditMode = "append";
+    flowDraft = k;
+    flowOverStockArmed = false;
+    renderFlow();
+  });
+
+  elBtnCountedReplace.addEventListener("click", () => {
+    const k = flowPendingKey;
+    flowPendingKey = null;
+    elCountedModal.classList.add("hidden");
+    if (!k) return;
+    flowEditMode = "replace";
+    flowDraft = k;
+    flowOverStockArmed = false;
+    renderFlow();
+  });
+
+  elBtnCountedCancel.addEventListener("click", () => {
+    flowPendingKey = null;
+    elCountedModal.classList.add("hidden");
+  });
+
+  function handleKeypadInput(key) {
+    const item = getCurrentFlowItem();
+    if (!item) return;
+
+    if (key === "skip") {
+      advanceFlow(1);
+      return;
+    }
+
+    if (key === "=") {
+      commitFlowSaveAndNext();
+      return;
+    }
+
+    // Any key other than "=" disarms over-stock confirmation
+    flowOverStockArmed = false;
+
+    const existing = Calc.normalizeEntries(item.entries);
+    const isCounted = existing.length > 0;
+
+    if (key === "clear") {
+      if (flowEditMode === "append" && flowDraft.length > 0) {
+        flowDraft = "";
+        flowEditMode = "idle";
+      } else {
+        flowEditMode = "clear";
+        flowDraft = "";
+      }
+      renderFlow();
+      return;
+    }
+
+    if (key === "backspace") {
+      if (flowEditMode === "idle") {
+        if (isCounted) {
+          // Load existing expression into replace mode and remove last character
+          const joined = existing.join("+");
+          flowEditMode = "replace";
+          flowDraft = joined.slice(0, -1);
+          if (!flowDraft) flowEditMode = "clear";
+        }
+      } else if (flowEditMode === "clear") {
+        flowEditMode = "idle";
+        flowDraft = "";
+      } else {
+        flowDraft = flowDraft.slice(0, -1);
+        if (!flowDraft) {
+          flowEditMode = flowEditMode === "append" ? "idle" : "clear";
+        }
+      }
+      renderFlow();
+      return;
+    }
+
+    const isDigitOrOpen = (key >= "0" && key <= "9") || key === "(";
+    const isOp = key === "+" || key === "-" || key === "*" || key === "/";
+
+    // Typing a digit or "(" on an already-counted item without "+" first -> Ask Add / Replace / Cancel
+    if (flowEditMode === "idle" && isCounted) {
+      if (key === "+") {
+        flowEditMode = "append";
+        flowDraft = "";
+        renderFlow();
+        return;
+      }
+      if (isDigitOrOpen) {
+        promptAddOrReplace(item, key);
+        return;
+      }
+      if (isOp) {
+        // -, *, / on an existing count edits the full expression
+        flowEditMode = "replace";
+        flowDraft = existing.join("+") + key;
+        renderFlow();
+        return;
+      }
+      return;
+    }
+
+    // Starting fresh on an uncounted or cleared item
+    if (flowEditMode === "idle" || flowEditMode === "clear") {
+      if (isOp && key !== "-") return; // ignore leading +, *, /
+      if (key === ")") return;
+      flowEditMode = "replace";
+      flowDraft = key;
+      renderFlow();
+      return;
+    }
+
+    // In active append or replace mode
+    if (isOp) {
+      if (!flowDraft) {
+        if (key === "-") flowDraft = "-";
+        renderFlow();
+        return;
+      }
+      const last = flowDraft[flowDraft.length - 1];
+      if ("+-*/".includes(last)) {
+        // Replace trailing operator cleanly
+        flowDraft = flowDraft.slice(0, -1) + key;
+      } else if (last === "(" && key !== "-") {
+        return;
+      } else {
+        flowDraft += key;
+      }
+      renderFlow();
+      return;
+    }
+
+    if (key === ")") {
+      const opens = (flowDraft.match(/\(/g) || []).length;
+      const closes = (flowDraft.match(/\)/g) || []).length;
+      if (opens <= closes) return;
+      const last = flowDraft[flowDraft.length - 1];
+      if (!last || "+-*/(".includes(last)) return;
+      flowDraft += ")";
+      renderFlow();
+      return;
+    }
+
+    flowDraft += key;
+    renderFlow();
+  }
+
+  // Keypad press feedback + click handling
+  document.querySelectorAll(".keypad .key").forEach((btn) => {
+    btn.addEventListener("pointerdown", () => {
+      btn.classList.add("is-pressed");
+    });
+    const clearPress = () => btn.classList.remove("is-pressed");
+    btn.addEventListener("pointerup", clearPress);
+    btn.addEventListener("pointercancel", clearPress);
+    btn.addEventListener("pointerleave", clearPress);
+    btn.addEventListener("click", () => {
+      const k = btn.dataset.key;
+      if (k) handleKeypadInput(k);
+    });
+  });
+
+  elBtnFlowBack.addEventListener("click", exitFlowToList);
+  elBtnFlowPrev.addEventListener("click", () => advanceFlow(-1));
+  elBtnFlowUndo.addEventListener("click", performFlowUndo);
+
+  // ---------- Rendering ----------
+  function render() {
+    if (!session) {
+      elListTopbar.classList.remove("hidden");
+      elBtnExport.classList.add("hidden");
+      elHeaderDate.textContent = "No file loaded";
+      elEmptyState.classList.remove("hidden");
+      elListView.classList.add("hidden");
+      elFlowView.classList.add("hidden");
+      return;
+    }
+
+    if (mode === "flow") {
+      elListTopbar.classList.add("hidden");
+      elEmptyState.classList.add("hidden");
+      elListView.classList.add("hidden");
+      elFlowView.classList.remove("hidden");
+      renderFlow();
+      return;
+    }
+
+    elListTopbar.classList.remove("hidden");
+    elBtnExport.classList.remove("hidden");
+    elHeaderDate.textContent = formatDisplayDate(session.businessDate);
+    elEmptyState.classList.add("hidden");
+    elFlowView.classList.add("hidden");
+    elListView.classList.remove("hidden");
+    renderList();
+  }
+
+  function renderFlow(statusOverride) {
+    const item = getCurrentFlowItem();
+    if (!item || !session) return;
+
+    const totalItems = session.items.length;
+    const countedItems = session.items.filter(it => Calc.evaluateEntries(it.entries).counted).length;
+    const pct = totalItems > 0 ? Math.round((countedItems / totalItems) * 100) : 0;
+
+    elFlowProgressLine.textContent = `${flowPos + 1}/${flowQueue.length} · ${countedItems}/${totalItems} counted`;
+    elFlowProgressFill.style.width = `${pct}%`;
+
+    elBtnFlowPrev.disabled = flowPos <= 0;
+    elBtnFlowUndo.disabled = flowUndoStack.length === 0;
+
+    elFlowSerial.textContent = `#${item.serial}`;
+    if (item.size) {
+      elFlowSize.textContent = item.size;
+      elFlowSize.classList.remove("hidden");
+    } else {
+      elFlowSize.classList.add("hidden");
+    }
+
+    if (item.availableStock !== null) {
+      elFlowAvail.textContent = `Avail ${fmtQty(item.availableStock)}`;
+      elFlowAvail.classList.remove("hidden");
+    } else {
+      elFlowAvail.classList.add("hidden");
+    }
+
+    elFlowName.textContent = item.name || "(Unnamed item)";
+
+    const existing = Calc.normalizeEntries(item.entries);
+    const existingEval = Calc.evaluateEntries(existing);
+    if (!existingEval.counted) {
+      elFlowEarlier.textContent = "Earlier: Not counted";
+    } else {
+      const exprTxt = existing.length > 1 || (existingEval.ok && existing[0] !== String(existingEval.total))
+        ? `${prettifyExpr(existing.join("+"))} = ${existingEval.ok ? fmtQty(existingEval.total) : "?"}`
+        : (existingEval.ok ? fmtQty(existingEval.total) : existing.join("+"));
+      elFlowEarlier.innerHTML = "";
+      elFlowEarlier.appendChild(document.createTextNode("Earlier: "));
+      const strong = document.createElement("strong");
+      strong.textContent = exprTxt;
+      elFlowEarlier.appendChild(strong);
+    }
+
+    const preview = computeFlowPreview(item);
+
+    elFlowExpr.textContent = preview.exprDisplay;
+    elFlowExpr.scrollLeft = elFlowExpr.scrollWidth;
+
+    elFlowTotal.className = "flow-total num";
+    elFlowStatus.className = "flow-status";
+    elKeyEquals.classList.toggle("is-confirm-over", flowOverStockArmed);
+
+    if (preview.kind === "blank") {
+      elFlowTotal.classList.add("is-blank");
+      elFlowTotal.textContent = "—";
+      elFlowStatus.textContent = flowEditMode === "clear" ? "Press = to clear (not counted)" : "Not counted";
+    } else if (preview.kind === "error") {
+      elFlowTotal.classList.add("is-err");
+      elFlowTotal.textContent = "…";
+      elFlowStatus.classList.add("is-err");
+      elFlowStatus.textContent = statusOverride || preview.error || "";
+    } else if (preview.kind === "invalid-num") {
+      elFlowTotal.classList.add("is-err");
+      elFlowTotal.textContent = fmtQty(preview.total);
+      elFlowStatus.classList.add("is-err");
+      elFlowStatus.textContent = statusOverride || preview.error;
+    } else {
+      elFlowTotal.textContent = fmtQty(preview.total);
+      if (preview.overStock) {
+        elFlowTotal.classList.add("is-over");
+        elFlowStatus.classList.add("is-over");
+        elFlowStatus.textContent = statusOverride
+          || (flowOverStockArmed
+            ? `Exceeds available (${fmtQty(item.availableStock)}) — press = again to save`
+            : `Exceeds available (${fmtQty(item.availableStock)})`);
+      } else if (statusOverride) {
+        elFlowStatus.classList.add("is-err");
+        elFlowStatus.textContent = statusOverride;
+      } else if (preview.kind === "append-waiting") {
+        elFlowStatus.textContent = "Adding to existing count";
+      } else if (preview.total === 0) {
+        elFlowStatus.textContent = "0 = none left";
+      } else {
+        elFlowStatus.textContent = "";
+      }
+    }
+  }
+
+  function renderList() {
+    if (!session) return;
+
+    const totalItems = session.items.length;
+    let countedItems = 0;
+
+    const evaluated = session.items.map((item, idx) => {
+      const ev = Calc.evaluateEntries(item.entries);
+      if (ev.counted) countedItems++;
+      return { item, ev, idx };
+    });
+
+    const uncountedItems = totalItems - countedItems;
+
+    elCntAll.textContent = String(totalItems);
+    elCntUncounted.textContent = String(uncountedItems);
+    elCntCounted.textContent = String(countedItems);
+    elProgressText.textContent = `${countedItems} of ${totalItems} counted`;
+    const pct = totalItems > 0 ? Math.round((countedItems / totalItems) * 100) : 0;
+    elProgressFill.style.width = `${pct}%`;
+
+    const hasUnsaved = !!session.hasUnexportedChanges;
+    elUnsavedBadge.classList.toggle("hidden", !hasUnsaved);
+    elBtnExport.classList.toggle("btn-accent", hasUnsaved);
+
+    document.querySelectorAll(".filter-pill").forEach((b) => {
+      const active = b.dataset.filter === activeFilter;
+      b.classList.toggle("is-active", active);
+      b.setAttribute("aria-selected", active ? "true" : "false");
+    });
+
+    const visibleIndices = [];
+    const visibleEntries = [];
+
+    for (let i = 0; i < evaluated.length; i++) {
+      const entry = evaluated[i];
+      if (activeFilter === "counted" && !entry.ev.counted) continue;
+      if (activeFilter === "uncounted" && entry.ev.counted) continue;
+      if (searchQuery) {
+        const hay = `${entry.item.serial} ${entry.item.name} ${entry.item.size}`.toLowerCase();
+        if (!hay.includes(searchQuery)) continue;
+      }
+      visibleIndices.push(entry.idx);
+      visibleEntries.push(entry);
+    }
+
+    const frag = document.createDocumentFragment();
+
+    for (let i = 0; i < visibleEntries.length; i++) {
+      const { item, ev, idx } = visibleEntries[i];
+
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "item-row" + (item.rowId === selectedRowId ? " is-selected" : "");
+      btn.dataset.rowId = item.rowId;
+
+      const serialEl = document.createElement("span");
+      serialEl.className = "item-serial num";
+      serialEl.textContent = String(item.serial);
+
+      const mainEl = document.createElement("div");
+      mainEl.className = "item-main";
+
+      const nameEl = document.createElement("div");
+      nameEl.className = "item-name";
+      nameEl.textContent = item.name || "(Unnamed item)";
+      mainEl.appendChild(nameEl);
+
+      const subEl = document.createElement("div");
+      subEl.className = "item-sub";
+      if (item.size) {
+        const szEl = document.createElement("span");
+        szEl.className = "size-tag num";
+        szEl.textContent = item.size;
+        subEl.appendChild(szEl);
+      }
+      if (item.availableStock !== null) {
+        const avEl = document.createElement("span");
+        avEl.className = "avail-tag num";
+        avEl.textContent = `Avail ${fmtQty(item.availableStock)}`;
+        subEl.appendChild(avEl);
+      }
+      if (subEl.childNodes.length > 0) {
+        mainEl.appendChild(subEl);
+      }
+
+      const countCol = document.createElement("div");
+      countCol.className = "item-count-col";
+
+      const valEl = document.createElement("div");
+      valEl.className = "count-val num";
+
+      if (!ev.counted) {
+        valEl.classList.add("is-blank");
+        valEl.textContent = "—";
+      } else if (!ev.ok) {
+        valEl.classList.add("is-over");
+        valEl.textContent = "Err";
+      } else {
+        valEl.textContent = fmtQty(ev.total);
+        if (ev.total === 0) valEl.classList.add("is-zero");
+        if (item.availableStock !== null && ev.total > item.availableStock + 1e-9) {
+          valEl.classList.add("is-over");
+        }
+      }
+      countCol.appendChild(valEl);
+
+      if (ev.counted && ev.expr && ev.ok && ev.expr !== String(ev.total)) {
+        const exprEl = document.createElement("div");
+        exprEl.className = "count-expr num";
+        exprEl.textContent = prettifyExpr(ev.expr);
+        countCol.appendChild(exprEl);
+      }
+
+      btn.appendChild(serialEl);
+      btn.appendChild(mainEl);
+      btn.appendChild(countCol);
+
+      btn.addEventListener("click", () => {
+        openFlowForItemIndex(idx, visibleIndices);
+      });
+
+      li.appendChild(btn);
+      frag.appendChild(li);
+    }
+
+    elItemList.innerHTML = "";
+    elItemList.appendChild(frag);
+    elListEmptyFilter.classList.toggle("hidden", visibleEntries.length > 0);
+  }
+
+  // ==================== PHONE EXPORT (SHARE SHEET + DOWNLOAD FALLBACK) ====================
+  function buildExportPayload() {
+    if (!session) return null;
+    const nowIso = new Date().toISOString();
+    return {
+      format: "shop-ledger-count",
+      formatVersion: 1,
+      exportId: session.exportId,
+      businessDate: session.businessDate,
+      exportedAt: session.exportedAt || null,
+      phoneExportedAt: nowIso,
+      items: session.items.map((it) => ({
+        rowId: it.rowId,
+        itemId: it.itemId,
+        serial: it.serial,
+        name: it.name,
+        size: it.size,
+        sizeMl: it.sizeMl,
+        availableStock: it.availableStock,
+        baseCount: it.baseCount,
+        baseEntries: Calc.normalizeEntries(it.baseEntries),
+        entries: Calc.normalizeEntries(it.entries)
+      }))
+    };
+  }
+
+  function downloadJsonFile(jsonStr, filename) {
+    const blob = new Blob([jsonStr], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) {} }, 5000);
+  }
+
+  async function exportCounts() {
+    const payload = buildExportPayload();
+    if (!payload) return { ok: false, method: "none" };
+    const jsonStr = JSON.stringify(payload, null, 2);
+    const filename = `stock-count-done-${payload.businessDate}.json`;
+
+    let usedMethod = "download";
+    let sharedOk = false;
+
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function" && typeof File === "function") {
+        const file = new File([jsonStr], filename, { type: "application/json" });
+        const canShareFiles = typeof navigator.canShare === "function" && navigator.canShare({ files: [file] });
+        if (canShareFiles) {
+          await navigator.share({
+            files: [file],
+            title: `Stock Count ${payload.businessDate}`
+          });
+          usedMethod = "share";
+          sharedOk = true;
+        }
+      }
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        showToast("Export cancelled");
+        return { ok: false, method: "share-cancelled" };
+      }
+      // Fall through to file download if share failed for a non-cancel reason
+    }
+
+    if (!sharedOk) {
+      downloadJsonFile(jsonStr, filename);
+      usedMethod = "download";
+    }
+
+    session.hasUnexportedChanges = false;
+    session.lastExportedAt = payload.phoneExportedAt;
+    saveSession();
+    render();
+    showToast(`Exported ${filename}`);
+    return { ok: true, method: usedMethod, filename, payload };
+  }
+
+  elBtnExport.addEventListener("click", () => {
+    exportCounts();
+  });
+
+  // Hardware keyboard support in Flow mode (helpful on desktop/iPad testing)
+  document.addEventListener("keydown", (e) => {
+    if (mode !== "flow") return;
+    if (!elCountedModal.classList.contains("hidden") || !elReplaceModal.classList.contains("hidden")) {
+      if (e.key === "Escape") {
+        elCountedModal.classList.add("hidden");
+        elReplaceModal.classList.add("hidden");
+        flowPendingKey = null;
+        pendingImportSession = null;
+      }
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    if ((k >= "0" && k <= "9") || k === "+" || k === "-" || k === "*" || k === "/" || k === "(" || k === ")") {
+      e.preventDefault();
+      handleKeypadInput(k);
+    } else if (k === "Enter" || k === "=") {
+      e.preventDefault();
+      handleKeypadInput("=");
+    } else if (k === "Backspace") {
+      e.preventDefault();
+      handleKeypadInput("backspace");
+    } else if (k === "Escape") {
+      e.preventDefault();
+      exitFlowToList();
+    }
+  });
+
+  // ==================== PWA OFFLINE INSTALL & SERVICE WORKER ====================
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    elBtnInstall.classList.remove("hidden");
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    elBtnInstall.classList.add("hidden");
+    showToast("Installed for offline use");
+  });
+
+  elBtnInstall.addEventListener("click", async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    try {
+      await deferredInstallPrompt.userChoice;
+    } catch (_) {}
+    deferredInstallPrompt = null;
+    elBtnInstall.classList.add("hidden");
+  });
+
+  if ("serviceWorker" in navigator) {
+    const canSW = location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1";
+    if (canSW) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
+      });
+    }
+  }
+
+  // Expose minimal test hook
+  window.__countingApp = {
+    getSession: () => session,
+    getMode: () => mode,
+    parseAndValidateImport,
+    buildExportPayload,
+    exportCounts
+  };
+
+  // Boot
+  session = loadSession();
+  render();
+})();

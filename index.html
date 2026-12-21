@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#F4F0E8" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Stock Count" />
+  <title>Stock Count — Shop Ledger Suite</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("sls_counting_theme_v1");
+        var dark = saved === "dark" || (!saved && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        if (dark) {
+          document.documentElement.dataset.theme = "dark";
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.content = "#1E1C19";
+        }
+      } catch (_) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar (List & Empty Mode) -->
+    <header id="list-topbar" class="topbar">
+      <div class="brand-wrap">
+        <svg class="owl-icon" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true">
+          <path d="M14 16 L11 4 L25 11 Z" fill="var(--owl-body)"/>
+          <path d="M50 16 L53 4 L39 11 Z" fill="var(--owl-body)"/>
+          <path d="M12 32 C12 17 21 9 32 9 C43 9 52 17 52 32 L52 43 C52 53 44 59 32 59 C20 59 12 53 12 43 Z" fill="var(--owl-body)"/>
+          <ellipse cx="32" cy="47" rx="11" ry="8" fill="var(--owl-belly)"/>
+          <circle cx="23.5" cy="29" r="8.5" fill="var(--owl-eye)"/>
+          <circle cx="40.5" cy="29" r="8.5" fill="var(--owl-eye)"/>
+          <circle cx="24.5" cy="29.5" r="3.6" fill="var(--owl-ink)"/>
+          <circle cx="23.2" cy="28.1" r="1.1" fill="#FFFFFF" opacity="0.9"/>
+          <circle cx="39.5" cy="29.5" r="3.6" fill="var(--owl-ink)"/>
+          <circle cx="38.2" cy="28.1" r="1.1" fill="#FFFFFF" opacity="0.9"/>
+          <path d="M29 35 L35 35 L32 40 Z" fill="var(--owl-ink)"/>
+        </svg>
+        <div class="brand-meta">
+          <div class="brand-title">Stock Count</div>
+          <div id="header-date" class="brand-sub">No file loaded</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <input id="file-import-input" class="sr-only" type="file" accept=".json,application/json" />
+        <button id="btn-install" class="btn btn-compact hidden" type="button" title="Install app for offline use">Install</button>
+        <button id="btn-import" class="btn btn-compact" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+          <span>Import</span>
+        </button>
+        <button id="btn-export" class="btn btn-compact hidden" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+            <polyline points="16 6 12 2 8 6"/>
+            <line x1="12" y1="2" x2="12" y2="15"/>
+          </svg>
+          <span>Export</span>
+        </button>
+        <button id="btn-theme" class="btn btn-icon" type="button" aria-label="Toggle light or dark theme" title="Toggle theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Empty State (no count file loaded) -->
+    <main id="empty-state" class="empty-state">
+      <svg class="owl-icon" viewBox="0 0 64 64" width="68" height="68" aria-hidden="true">
+        <path d="M14 16 L11 4 L25 11 Z" fill="var(--owl-body)"/>
+        <path d="M50 16 L53 4 L39 11 Z" fill="var(--owl-body)"/>
+        <path d="M12 32 C12 17 21 9 32 9 C43 9 52 17 52 32 L52 43 C52 53 44 59 32 59 C20 59 12 53 12 43 Z" fill="var(--owl-body)"/>
+        <ellipse cx="32" cy="47" rx="11" ry="8" fill="var(--owl-belly)"/>
+        <circle cx="23.5" cy="29" r="8.5" fill="var(--owl-eye)"/>
+        <circle cx="40.5" cy="29" r="8.5" fill="var(--owl-eye)"/>
+        <circle cx="24.5" cy="29.5" r="3.6" fill="var(--owl-ink)"/>
+        <circle cx="23.2" cy="28.1" r="1.1" fill="#FFFFFF" opacity="0.9"/>
+        <circle cx="39.5" cy="29.5" r="3.6" fill="var(--owl-ink)"/>
+        <circle cx="38.2" cy="28.1" r="1.1" fill="#FFFFFF" opacity="0.9"/>
+        <path d="M29 35 L35 35 L32 40 Z" fill="var(--owl-ink)"/>
+      </svg>
+      <h1 class="empty-title">Import a count file</h1>
+      <p class="empty-desc">Export today's list from Closing Stock on your Mac, then pick the JSON file here to start counting offline.</p>
+      <div id="empty-error" class="empty-error hidden" role="alert"></div>
+      <button id="btn-empty-import" class="btn btn-primary" type="button">Choose count file</button>
+    </main>
+
+    <!-- List Mode -->
+    <main id="list-view" class="list-view hidden">
+      <div class="list-controls">
+        <div class="search-box">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input id="search-input" class="search-input" type="search" inputmode="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search item, size, or #..." aria-label="Search items" />
+          <button id="btn-search-clear" class="search-clear hidden" type="button" aria-label="Clear search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="filter-row">
+          <div class="filter-pills" role="tablist" aria-label="Filter items">
+            <button class="filter-pill is-active" type="button" data-filter="all" role="tab" aria-selected="true">
+              All <span id="cnt-all" class="pill-count num">0</span>
+            </button>
+            <button class="filter-pill" type="button" data-filter="uncounted" role="tab" aria-selected="false">
+              Not counted <span id="cnt-uncounted" class="pill-count num">0</span>
+            </button>
+            <button class="filter-pill" type="button" data-filter="counted" role="tab" aria-selected="false">
+              Counted <span id="cnt-counted" class="pill-count num">0</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="progress-meta">
+          <span id="progress-text" class="num">0 of 0 counted</span>
+          <span id="unsaved-badge" class="unsaved-badge hidden">Not exported</span>
+        </div>
+        <div class="progress-bar-track" aria-hidden="true">
+          <div id="progress-bar-fill" class="progress-bar-fill"></div>
+        </div>
+      </div>
+
+      <div id="item-list-scroll" class="item-list-scroll">
+        <ul id="item-list" class="item-list" aria-label="Stock items"></ul>
+        <div id="list-empty-filter" class="list-empty-filter hidden">No items match this filter.</div>
+      </div>
+    </main>
+
+    <!-- Flow Mode (No page scrolling, fits 360x640+) -->
+    <section id="flow-view" class="flow-view hidden" aria-label="Flow counting mode">
+      <header class="flow-topbar">
+        <button id="btn-flow-back" class="btn btn-compact" type="button" aria-label="Back to item list">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"/>
+          </svg>
+          <span>List</span>
+        </button>
+
+        <div class="flow-progress-wrap">
+          <div id="flow-progress-line" class="flow-progress-line num">0 / 0 counted</div>
+          <div class="flow-progress-track" aria-hidden="true">
+            <div id="flow-progress-fill" class="flow-progress-fill"></div>
+          </div>
+        </div>
+
+        <div class="flow-top-right">
+          <button id="btn-flow-prev" class="btn btn-compact" type="button" aria-label="Previous item" title="Previous item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6"/>
+            </svg>
+            <span>Prev</span>
+          </button>
+          <button id="btn-flow-undo" class="btn btn-compact" type="button" disabled aria-label="Undo last saved count" title="Undo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="9 14 4 9 9 4"/>
+              <path d="M20 20v-7a4 4 0 0 0-4-4H4"/>
+            </svg>
+            <span>Undo</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="flow-stage">
+        <div class="flow-item-header">
+          <div class="flow-meta-row">
+            <span id="flow-serial" class="flow-serial-badge num">#1</span>
+            <span id="flow-size" class="size-tag num hidden"></span>
+            <span id="flow-avail" class="avail-tag num hidden"></span>
+          </div>
+          <h2 id="flow-name" class="flow-item-name">Item Name</h2>
+          <div id="flow-earlier" class="flow-earlier num">Not counted yet</div>
+        </div>
+
+        <div class="flow-readout">
+          <div id="flow-expr" class="flow-expr num" aria-label="Current expression"></div>
+          <div id="flow-total" class="flow-total num is-blank" aria-live="polite">—</div>
+          <div id="flow-status" class="flow-status" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <div class="keypad" role="group" aria-label="Stock counting keypad">
+        <!-- Row 1: ( ) ÷ ⌫ -->
+        <button class="key key-fn" type="button" data-key="(" aria-label="Open parenthesis">(</button>
+        <button class="key key-fn" type="button" data-key=")" aria-label="Close parenthesis">)</button>
+        <button class="key key-op" type="button" data-key="/" aria-label="Divide">÷</button>
+        <button class="key key-fn" type="button" data-key="backspace" aria-label="Backspace">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/>
+            <line x1="18" y1="9" x2="12" y2="15"/>
+            <line x1="12" y1="9" x2="18" y2="15"/>
+          </svg>
+        </button>
+
+        <!-- Row 2: 7 8 9 × -->
+        <button class="key key-num num" type="button" data-key="7">7</button>
+        <button class="key key-num num" type="button" data-key="8">8</button>
+        <button class="key key-num num" type="button" data-key="9">9</button>
+        <button class="key key-op" type="button" data-key="*" aria-label="Multiply">×</button>
+
+        <!-- Row 3: 4 5 6 − -->
+        <button class="key key-num num" type="button" data-key="4">4</button>
+        <button class="key key-num num" type="button" data-key="5">5</button>
+        <button class="key key-num num" type="button" data-key="6">6</button>
+        <button class="key key-op" type="button" data-key="-" aria-label="Subtract">−</button>
+
+        <!-- Row 4: 1 2 3 + -->
+        <button class="key key-num num" type="button" data-key="1">1</button>
+        <button class="key key-num num" type="button" data-key="2">2</button>
+        <button class="key key-num num" type="button" data-key="3">3</button>
+        <button class="key key-op" type="button" data-key="+" aria-label="Add">+</button>
+
+        <!-- Row 5: Clear 0 Skip = -->
+        <button class="key key-fn key-text" type="button" data-key="clear">Clear</button>
+        <button class="key key-num num" type="button" data-key="0">0</button>
+        <button class="key key-fn key-text" type="button" data-key="skip">Skip</button>
+        <button id="key-equals" class="key key-eq" type="button" data-key="=" aria-label="Save and next">=</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Replace Unexported Counts Warning Modal -->
+  <div id="replace-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="replace-modal-title">
+    <div class="modal-card">
+      <h2 id="replace-modal-title" class="modal-title">Replace unexported counts?</h2>
+      <p id="replace-modal-body" class="modal-body"></p>
+      <div class="modal-actions">
+        <button id="btn-replace-cancel" class="btn" type="button">Cancel</button>
+        <button id="btn-replace-confirm" class="btn btn-danger" type="button">Replace &amp; Import</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Counted Item Add / Replace / Cancel Modal -->
+  <div id="counted-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="counted-modal-title">
+    <div class="modal-card">
+      <h2 id="counted-modal-title" class="modal-title">Item already counted</h2>
+      <p id="counted-modal-body" class="modal-body"></p>
+      <div class="modal-actions modal-actions-stack">
+        <button id="btn-counted-add" class="btn btn-accent" type="button">Add to existing</button>
+        <button id="btn-counted-replace" class="btn btn-primary" type="button">Replace count</button>
+        <button id="btn-counted-cancel" class="btn" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="./calc.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
