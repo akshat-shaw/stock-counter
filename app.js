@@ -101,12 +101,25 @@
   let clipboardCopyPayload = null;
 
   const elToast = document.getElementById("toast");
+  let toastStickyError = false;
 
-  function showToast(msg) {
+  function clearStickyToast() {
+    if (!toastStickyError) return;
+    toastStickyError = false;
+    clearTimeout(toastTimer);
+    elToast.classList.remove("show");
+  }
+
+  function showToast(msg, opts) {
+    const isSticky = !!(opts && opts.sticky);
+    if (toastStickyError && !isSticky) return;
+    toastStickyError = isSticky;
     elToast.textContent = msg;
     elToast.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => elToast.classList.remove("show"), 2200);
+    if (!isSticky) {
+      toastTimer = setTimeout(() => elToast.classList.remove("show"), 2200);
+    }
   }
 
   function formatDisplayDate(iso) {
@@ -185,11 +198,14 @@
 
   // ---------- Persistence ----------
   function saveSession() {
-    if (!session) return;
+    if (!session) return false;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+      clearStickyToast();
+      return true;
     } catch (err) {
-      showToast("Storage full — could not save to phone");
+      showToast("Storage full — could not save to phone", { sticky: true });
+      return false;
     }
   }
 
@@ -774,6 +790,7 @@
     const changed = prevEntries.join("+") !== nextEntries.join("+");
 
     if (changed) {
+      const prevUnexported = session.hasUnexportedChanges;
       flowUndoStack.push({
         itemIndex: itemIdx,
         prevEntries,
@@ -783,7 +800,13 @@
 
       item.entries = nextEntries;
       session.hasUnexportedChanges = true;
-      saveSession();
+      if (!saveSession()) {
+        item.entries = prevEntries;
+        session.hasUnexportedChanges = prevUnexported;
+        flowUndoStack.pop();
+        renderFlow("Not saved — storage is full");
+        return;
+      }
     }
 
     advanceFlow(1);
