@@ -182,7 +182,10 @@
       <h1 class="empty-title">Import a count file</h1>
       <p class="empty-desc">Export today's list from Closing Stock on your Mac, then pick the JSON file here to start counting offline.</p>
       <div id="empty-error" class="empty-error hidden" role="alert"></div>
-      <button id="btn-empty-import" class="btn btn-primary" type="button">Choose count file</button>
+      <div class="empty-actions">
+        <button id="btn-empty-import" class="btn btn-primary" type="button">Choose count file</button>
+        <button id="btn-empty-paste" class="btn" type="button">Paste from Mac</button>
+      </div>
     </main>
 
     <!-- List Mode -->
@@ -222,6 +225,10 @@
         </div>
         <div class="progress-bar-track" aria-hidden="true">
           <div id="progress-bar-fill" class="progress-bar-fill"></div>
+        </div>
+        <div class="transfer-row">
+          <button id="btn-paste-mac" class="btn btn-compact" type="button">Paste from Mac</button>
+          <button id="btn-copy-mac" class="btn btn-compact" type="button">Copy for Mac</button>
         </div>
       </div>
 
@@ -344,6 +351,21 @@
         <button id="btn-counted-add" class="btn btn-accent" type="button">Add to existing</button>
         <button id="btn-counted-replace" class="btn btn-primary" type="button">Replace count</button>
         <button id="btn-counted-cancel" class="btn" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manual Clipboard Copy / Paste Fallback Modal -->
+  <div id="clipboard-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="clipboard-modal-title">
+    <div class="modal-card modal-card-wide">
+      <h2 id="clipboard-modal-title" class="modal-title">Paste from Mac</h2>
+      <p id="clipboard-modal-body" class="modal-body"></p>
+      <div id="clipboard-error" class="clip-error hidden" role="alert"></div>
+      <textarea id="clipboard-textarea" class="clip-textarea" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="Paste text from Mac here…"></textarea>
+      <div class="modal-actions">
+        <button id="btn-clipboard-cancel" class="btn" type="button">Close</button>
+        <button id="btn-clipboard-select" class="btn hidden" type="button">Select all</button>
+        <button id="btn-clipboard-action" class="btn btn-primary" type="button">Import text</button>
       </div>
     </div>
   </div>

@@ -35,6 +35,9 @@
   const elBtnExport = document.getElementById("btn-export");
   const elBtnInstall = document.getElementById("btn-install");
   const elBtnEmptyImport = document.getElementById("btn-empty-import");
+  const elBtnEmptyPaste = document.getElementById("btn-empty-paste");
+  const elBtnPasteMac = document.getElementById("btn-paste-mac");
+  const elBtnCopyMac = document.getElementById("btn-copy-mac");
   const elBtnTheme = document.getElementById("btn-theme");
   let deferredInstallPrompt = null;
   const elSearchInput = document.getElementById("search-input");
@@ -76,6 +79,17 @@
   const elBtnCountedAdd = document.getElementById("btn-counted-add");
   const elBtnCountedReplace = document.getElementById("btn-counted-replace");
   const elBtnCountedCancel = document.getElementById("btn-counted-cancel");
+
+  const elClipboardModal = document.getElementById("clipboard-modal");
+  const elClipboardTitle = document.getElementById("clipboard-modal-title");
+  const elClipboardBody = document.getElementById("clipboard-modal-body");
+  const elClipboardError = document.getElementById("clipboard-error");
+  const elClipboardTextarea = document.getElementById("clipboard-textarea");
+  const elBtnClipboardCancel = document.getElementById("btn-clipboard-cancel");
+  const elBtnClipboardSelect = document.getElementById("btn-clipboard-select");
+  const elBtnClipboardAction = document.getElementById("btn-clipboard-action");
+  let clipboardMode = "paste"; // "paste" | "copy"
+  let clipboardCopyPayload = null;
 
   const elToast = document.getElementById("toast");
 
@@ -184,13 +198,17 @@
 
   // ---------- Import Validation ----------
   function parseAndValidateImport(rawText) {
+    const trimmed = String(rawText == null ? "" : rawText).trim();
+    if (!trimmed) {
+      return { ok: false, error: "No count data found (text is empty)." };
+    }
     let data;
     try {
-      data = JSON.parse(rawText);
+      data = JSON.parse(trimmed);
     } catch (_) {
-      return { ok: false, error: "This file is not valid JSON." };
+      return { ok: false, error: "This text or file is not valid JSON (incomplete or wrong format)." };
     }
-    if (!data || typeof data !== "object") {
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
       return { ok: false, error: "Invalid count file format." };
     }
     if (data.format && data.format !== "shop-ledger-count") {
@@ -206,7 +224,8 @@
     const items = [];
     for (let i = 0; i < data.items.length; i++) {
       const it = data.items[i];
-      if (!it || typeof it !== "object") continue;
+      if (!it || typeof it !== "object" || Array.isArray(it)) continue;
+      if (!it.rowId && !it.itemId && !String(it.name || "").trim()) continue;
       const baseEntries = Calc.normalizeEntries(Array.isArray(it.baseEntries) ? it.baseEntries : it.entries);
       const entries = Calc.normalizeEntries(Array.isArray(it.entries) ? it.entries : baseEntries);
       const avail = (it.availableStock !== null && it.availableStock !== undefined && Number.isFinite(Number(it.availableStock)))
@@ -278,38 +297,139 @@
     showToast(`Loaded ${session.items.length} items for ${formatDisplayDate(session.businessDate)}`);
   }
 
+  function handleImportText(rawText, source) {
+    const res = parseAndValidateImport(rawText);
+    if (!res.ok) {
+      if (!session) {
+        elEmptyError.textContent = res.error;
+        elEmptyError.classList.remove("hidden");
+      } else {
+        showToast(res.error);
+      }
+      return { ok: false, error: res.error, source: source || "text" };
+    }
+
+    const needsWarn = !!(session && session.hasUnexportedChanges);
+    if (needsWarn) {
+      pendingImportSession = res.session;
+      const ch = countChangedItems(session);
+      const dateLabel = formatDisplayDate(session.businessDate);
+      elReplaceBody.textContent = ch > 0
+        ? `You have ${ch} counted item${ch === 1 ? "" : "s"} from ${dateLabel} that have not been exported yet. Importing the new list will replace them.`
+        : `Your current counts from ${dateLabel} have not been exported yet. Importing the new list will replace them.`;
+      elReplaceModal.classList.remove("hidden");
+      return { ok: true, needsConfirm: true, source: source || "text" };
+    }
+    commitImportedSession(res.session);
+    return { ok: true, needsConfirm: false, source: source || "text" };
+  }
+
   function handleImportFile(file) {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      const res = parseAndValidateImport(String(reader.result || ""));
-      if (!res.ok) {
-        if (!session) {
-          elEmptyError.textContent = res.error;
-          elEmptyError.classList.remove("hidden");
-        } else {
-          showToast(res.error);
-        }
-        return;
-      }
-
-      const needsWarn = !!(session && session.hasUnexportedChanges);
-      if (needsWarn) {
-        pendingImportSession = res.session;
-        const ch = countChangedItems(session);
-        const dateLabel = formatDisplayDate(session.businessDate);
-        elReplaceBody.textContent = ch > 0
-          ? `You have ${ch} counted item${ch === 1 ? "" : "s"} from ${dateLabel} that have not been exported yet. Importing the new file will replace them.`
-          : `Your current counts from ${dateLabel} have not been exported yet. Importing the new file will replace them.`;
-        elReplaceModal.classList.remove("hidden");
-      } else {
-        commitImportedSession(res.session);
-      }
+      handleImportText(String(reader.result || ""), "file");
     };
     reader.onerror = () => {
       showToast("Could not read selected file.");
     };
     reader.readAsText(file);
+  }
+
+  function setClipboardError(msg) {
+    if (!elClipboardError) return;
+    if (!msg) {
+      elClipboardError.textContent = "";
+      elClipboardError.classList.add("hidden");
+    } else {
+      elClipboardError.textContent = msg;
+      elClipboardError.classList.remove("hidden");
+    }
+  }
+
+  function openClipboardModal(nextMode, opts) {
+    const o = opts || {};
+    clipboardMode = nextMode === "copy" ? "copy" : "paste";
+    clipboardCopyPayload = o.payload || null;
+    setClipboardError(o.error || "");
+    if (clipboardMode === "copy") {
+      elClipboardTitle.textContent = "Copy for Mac";
+      elClipboardBody.textContent = o.body || "Clipboard access was blocked. Select all text below and copy it manually.";
+      elClipboardTextarea.readOnly = true;
+      elClipboardTextarea.value = String(o.text || "");
+      elClipboardTextarea.placeholder = "";
+      elBtnClipboardSelect.classList.remove("hidden");
+      elBtnClipboardAction.textContent = "Try copy again";
+    } else {
+      elClipboardTitle.textContent = "Paste from Mac";
+      elClipboardBody.textContent = o.body || "Clipboard access was blocked. Paste the text copied from your Mac below, then tap Import text.";
+      elClipboardTextarea.readOnly = false;
+      elClipboardTextarea.value = String(o.text || "");
+      elClipboardTextarea.placeholder = "Paste text from Mac here…";
+      elBtnClipboardSelect.classList.add("hidden");
+      elBtnClipboardAction.textContent = "Import text";
+    }
+    elClipboardModal.classList.remove("hidden");
+    setTimeout(() => {
+      elClipboardTextarea.focus();
+      if (clipboardMode === "copy") elClipboardTextarea.select();
+    }, 0);
+  }
+
+  function closeClipboardModal() {
+    elClipboardModal.classList.add("hidden");
+    clipboardCopyPayload = null;
+    setClipboardError("");
+  }
+
+  async function pasteFromMac() {
+    let clipText = null;
+    let blocked = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+        clipText = await navigator.clipboard.readText();
+      } else {
+        blocked = true;
+      }
+    } catch (_) {
+      blocked = true;
+    }
+    if (blocked) {
+      openClipboardModal("paste");
+      return { ok: false, method: "manual" };
+    }
+    if (!String(clipText || "").trim()) {
+      openClipboardModal("paste", {
+        body: "Clipboard is empty. Paste the text copied from your Mac below, then tap Import text."
+      });
+      return { ok: false, method: "empty" };
+    }
+    const res = handleImportText(clipText, "clipboard");
+    return Object.assign({ method: "clipboard" }, res);
+  }
+
+  function markSessionExported(payload) {
+    if (!session || !payload) return;
+    session.hasUnexportedChanges = false;
+    session.lastExportedAt = payload.phoneExportedAt;
+    saveSession();
+    render();
+  }
+
+  async function copyForMac() {
+    const payload = buildExportPayload();
+    if (!payload) return { ok: false, method: "none" };
+    const jsonStr = JSON.stringify(payload, null, 2);
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(jsonStr);
+        markSessionExported(payload);
+        showToast(`Copied ${payload.items.length} items for Mac`);
+        return { ok: true, method: "clipboard", payload, text: jsonStr };
+      }
+    } catch (_) {}
+    openClipboardModal("copy", { text: jsonStr, payload });
+    return { ok: false, method: "manual", payload, text: jsonStr };
   }
 
   function triggerFilePicker() {
@@ -319,9 +439,52 @@
 
   elBtnImport.addEventListener("click", triggerFilePicker);
   elBtnEmptyImport.addEventListener("click", triggerFilePicker);
+  elBtnEmptyPaste.addEventListener("click", () => { pasteFromMac(); });
+  elBtnPasteMac.addEventListener("click", () => { pasteFromMac(); });
+  elBtnCopyMac.addEventListener("click", () => { copyForMac(); });
   elFileInput.addEventListener("change", (e) => {
     const file = e.target.files && e.target.files[0];
     if (file) handleImportFile(file);
+  });
+
+  elBtnClipboardCancel.addEventListener("click", closeClipboardModal);
+  elClipboardTextarea.addEventListener("input", () => setClipboardError(""));
+  elBtnClipboardSelect.addEventListener("click", () => {
+    elClipboardTextarea.focus();
+    elClipboardTextarea.select();
+  });
+  elBtnClipboardAction.addEventListener("click", async () => {
+    if (clipboardMode === "copy") {
+      let copied = false;
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          await navigator.clipboard.writeText(elClipboardTextarea.value);
+          copied = true;
+        }
+      } catch (_) {}
+      if (!copied) {
+        elClipboardTextarea.focus();
+        elClipboardTextarea.select();
+        try { copied = !!(document.execCommand && document.execCommand("copy")); } catch (_) { copied = false; }
+      }
+      if (copied) {
+        const p = clipboardCopyPayload;
+        closeClipboardModal();
+        if (p) markSessionExported(p);
+        showToast(p ? `Copied ${p.items.length} items for Mac` : "Copied for Mac");
+      } else {
+        elClipboardTextarea.focus();
+        elClipboardTextarea.select();
+        setClipboardError("Still blocked — select all and copy the text manually.");
+      }
+      return;
+    }
+    const res = handleImportText(elClipboardTextarea.value, "manual-paste");
+    if (res.ok) {
+      closeClipboardModal();
+    } else {
+      setClipboardError(res.error || "Invalid or incomplete text.");
+    }
   });
 
   elBtnReplaceCancel.addEventListener("click", () => {
@@ -961,6 +1124,7 @@
     const hasUnsaved = !!session.hasUnexportedChanges;
     elUnsavedBadge.classList.toggle("hidden", !hasUnsaved);
     elBtnExport.classList.toggle("btn-accent", hasUnsaved);
+    elBtnCopyMac.classList.toggle("btn-accent", hasUnsaved);
 
     document.querySelectorAll(".filter-pill").forEach((b) => {
       const active = b.dataset.filter === activeFilter;
@@ -1157,6 +1321,10 @@
 
   // Hardware keyboard support in Flow mode (helpful on desktop/iPad testing)
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !elClipboardModal.classList.contains("hidden")) {
+      closeClipboardModal();
+      return;
+    }
     if (mode !== "flow") return;
     if (!elCountedModal.classList.contains("hidden") || !elReplaceModal.classList.contains("hidden")) {
       if (e.key === "Escape") {
@@ -1221,6 +1389,9 @@
     getSession: () => session,
     getMode: () => mode,
     parseAndValidateImport,
+    handleImportText,
+    pasteFromMac,
+    copyForMac,
     buildExportPayload,
     exportCounts
   };
