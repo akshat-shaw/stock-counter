@@ -1014,3 +1014,228 @@ html:not([data-theme="dark"]) .icon-sun {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
+
+/* ==================== INTERACTIVE OWL (matching suite home page) ==================== */
+.owl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 50%;
+  cursor: pointer;
+  flex: 0 0 auto;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: transform 120ms var(--ease);
+}
+.owl-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.owl-btn:active {
+  transform: scale(0.95);
+}
+.owl-btn-sm {
+  width: 34px;
+  height: 34px;
+}
+.owl-btn-lg {
+  width: 76px;
+  height: 76px;
+}
+
+.empty-owl-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.owl-speech-inline {
+  min-height: 24px;
+  padding: 3px 11px;
+  border-radius: var(--pill);
+  background: var(--surface);
+  border: 1px solid var(--hairline-strong);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  box-shadow: var(--shadow-card);
+  opacity: 0;
+  transform: translateY(4px) scale(0.96);
+  pointer-events: none;
+  transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+}
+.owl-speech-inline.show {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.owl-speech-chip {
+  position: fixed;
+  left: 50%;
+  bottom: calc(18px + var(--safe-bottom));
+  transform: translate(-50%, 8px) scale(0.96);
+  padding: 7px 14px;
+  border-radius: var(--pill);
+  background: var(--surface);
+  border: 1px solid var(--hairline-strong);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: var(--shadow-modal);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 45;
+  max-width: calc(100vw - 32px);
+  text-align: center;
+  transition: opacity 170ms var(--ease), transform 170ms var(--ease);
+}
+.owl-speech-chip.show {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+.owl {
+  overflow: visible;
+  display: block;
+}
+.owl-root {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.owl-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 140ms var(--ease);
+}
+.owl-half-lids {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms var(--ease);
+}
+.owl[data-state="sleepy"]:not([data-reaction]) .owl-half-lids {
+  opacity: 1;
+}
+.owl[data-state="sleepy"]:not([data-reaction]) .owl-root,
+.owl[data-state="sleepy"]:not([data-reaction]) .owl-eyes,
+.owl[data-state="sleepy"]:not([data-reaction]) .pupil-unit {
+  animation: none !important;
+  transform: none !important;
+}
+.owl-whites,
+.pupils,
+.owl-happy-arcs,
+.owl-flustered-arcs {
+  transition: opacity 140ms var(--ease);
+}
+.owl-happy-arcs,
+.owl-flustered-arcs {
+  opacity: 0;
+  pointer-events: none;
+}
+.owl-blush {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms var(--ease);
+}
+.owl .pupil-unit,
+.owl .pupil {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 220ms var(--ease);
+}
+.owl[data-state="success"]:not([data-reaction]) .owl-root {
+  animation: owlSuccessHop 360ms var(--ease) 1;
+}
+.owl[data-state="success"]:not([data-reaction]) .owl-eyes {
+  animation: owlSuccessBlink 420ms var(--ease) 1;
+}
+.owl[data-reaction="blush"] .owl-blush { opacity: 0.9; }
+.owl[data-reaction="blush"] .owl-eyes { transform: scaleY(0.55); }
+.owl[data-reaction="blush"] .pupil-unit { transform: translate(-1.6px, 1.4px); }
+.owl[data-reaction="blush"] .owl-root { animation: owlBlushSway 2.4s var(--ease) 1; }
+
+.owl[data-reaction="boop"] .owl-whites,
+.owl[data-reaction="boop"] .pupils { opacity: 0; }
+.owl[data-reaction="boop"] .owl-happy-arcs { opacity: 1; }
+.owl[data-reaction="boop"] .owl-blush { opacity: 0.5; }
+.owl[data-reaction="boop"] .owl-root { animation: owlBoop 800ms var(--ease) 1; }
+
+.owl[data-reaction="happy-wiggle"] .owl-blush { opacity: 0.6; }
+.owl[data-reaction="happy-wiggle"] .owl-root { animation: owlWiggle 1.6s var(--ease) 1; }
+
+.owl[data-reaction="flustered"] .owl-whites,
+.owl[data-reaction="flustered"] .pupils,
+.owl[data-reaction="flustered"] .owl-happy-arcs { opacity: 0; }
+.owl[data-reaction="flustered"] .owl-flustered-arcs { opacity: 1; }
+.owl[data-reaction="flustered"] .owl-blush { opacity: 1; }
+.owl[data-reaction="flustered"] .owl-root { animation: owlFlustered 2.6s var(--ease) 1; }
+
+.owl-heart-float {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: owlHeartFloat 1.2s var(--ease) forwards;
+}
+
+@keyframes owlHeartFloat {
+  0% { opacity: 0; transform: translateY(2px) scale(0.65); }
+  22% { opacity: 0.95; transform: translateY(-4px) scale(1); }
+  100% { opacity: 0; transform: translateY(-20px) scale(0.85); }
+}
+@keyframes owlBlushSway {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-5deg); }
+  50% { transform: rotate(-2.5deg); }
+  78% { transform: rotate(-5.5deg); }
+}
+@keyframes owlBoop {
+  0% { transform: scale(1, 1) translateY(0); }
+  25% { transform: scale(1.08, 0.90) translateY(2px); }
+  55% { transform: scale(0.94, 1.08) translateY(-5px); }
+  80% { transform: scale(1.02, 0.98) translateY(0); }
+  100% { transform: scale(1, 1) translateY(0); }
+}
+@keyframes owlWiggle {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  14% { transform: rotate(-6deg) translateY(-3px); }
+  28% { transform: rotate(6deg) translateY(0); }
+  44% { transform: rotate(-6deg) translateY(-3px); }
+  60% { transform: rotate(6deg) translateY(0); }
+  76% { transform: rotate(-5deg) translateY(-2px); }
+  90% { transform: rotate(3deg) translateY(0); }
+}
+@keyframes owlFlustered {
+  0%, 100% { transform: translateX(0) rotate(0deg); }
+  10% { transform: translateX(-2px) rotate(-4deg); }
+  20% { transform: translateX(2px) rotate(4deg); }
+  30% { transform: translateX(-2px) rotate(-4deg); }
+  40% { transform: translateX(2px) rotate(4deg); }
+  52% { transform: translateX(-1.5px) rotate(-3deg); }
+  65% { transform: translateX(1.5px) rotate(3deg); }
+  78% { transform: translateX(-1px) rotate(-2deg); }
+  90% { transform: translateX(1px) rotate(1deg); }
+}
+@keyframes owlSuccessHop {
+  0%, 100% { transform: translateY(0); }
+  45% { transform: translateY(-4px); }
+}
+@keyframes owlSuccessBlink {
+  0%, 100% { transform: scaleY(1); }
+  45% { transform: scaleY(0.1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .owl-root,
+  .owl-eyes,
+  .pupil-unit,
+  .owl-heart-float {
+    animation: none !important;
+  }
+}

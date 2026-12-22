@@ -1225,7 +1225,162 @@
     exportCounts
   };
 
+
+  // ==================== INTERACTIVE OWL (matching suite home page) ====================
+  const OWL_SVG_NS = "http://www.w3.org/2000/svg";
+  const OWL_SPEECH_LINES = [
+    "Hehe.",
+    "That tickles.",
+    "Thanks for stopping by.",
+    "Back to work?"
+  ];
+  const OWL_REDUCED_MQ = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  const owlReactionTimers = new WeakMap();
+  const owlSuccessTimers = new WeakMap();
+  let owlSpeechTimer = null;
+  let owlEmptySpeechTimer = null;
+  let owlLastReaction = "";
+  let owlTapTimestamps = [];
+
+  function isOwlReducedMotion() {
+    return !!(OWL_REDUCED_MQ && OWL_REDUCED_MQ.matches);
+  }
+
+  function getOwlRestState() {
+    const hr = new Date().getHours();
+    return (hr >= 22 || hr < 5) ? "sleepy" : "idle";
+  }
+
+  function setOwlState(svg, state) {
+    if (!svg) return;
+    const prev = owlSuccessTimers.get(svg);
+    if (prev) {
+      clearTimeout(prev);
+      owlSuccessTimers.delete(svg);
+    }
+    const next = state || "idle";
+    svg.setAttribute("data-state", next);
+    if (next === "idle" || next === "sleepy") {
+      svg.dataset.restState = next;
+    } else if (next === "success") {
+      const tid = setTimeout(() => {
+        if (svg.getAttribute("data-state") === "success") {
+          svg.setAttribute("data-state", svg.dataset.restState || getOwlRestState());
+        }
+      }, 450);
+      owlSuccessTimers.set(svg, tid);
+    }
+  }
+
+  function clearOwlReaction(svg) {
+    if (!svg) return;
+    const prev = owlReactionTimers.get(svg);
+    if (prev) {
+      clearTimeout(prev);
+      owlReactionTimers.delete(svg);
+    }
+    svg.removeAttribute("data-reaction");
+    const hearts = svg.querySelector(".owl-hearts");
+    if (hearts) hearts.innerHTML = "";
+  }
+
+  function spawnOwlHearts(svg, count, heartSymbolId) {
+    if (isOwlReducedMotion()) return;
+    const layer = svg.querySelector(".owl-hearts");
+    if (!layer) return;
+    layer.innerHTML = "";
+    const xs = count === 3 ? [18, 30, 42] : [22, 39];
+    for (let i = 0; i < count; i++) {
+      const use = document.createElementNS(OWL_SVG_NS, "use");
+      use.setAttribute("href", "#" + heartSymbolId);
+      use.setAttribute("x", String(xs[i] ?? 29));
+      use.setAttribute("y", "16");
+      use.setAttribute("width", "6");
+      use.setAttribute("height", "6");
+      use.setAttribute("class", "owl-heart-float");
+      use.style.animationDelay = `${i * 150}ms`;
+      layer.appendChild(use);
+    }
+  }
+
+  function triggerOwlReaction(svg, kind, durationMs, heartSymbolId) {
+    if (!svg) return;
+    clearOwlReaction(svg);
+    svg.setAttribute("data-reaction", kind);
+    if (kind === "blush") spawnOwlHearts(svg, 3, heartSymbolId);
+    else if (kind === "happy-wiggle") spawnOwlHearts(svg, 2, heartSymbolId);
+
+    const tid = setTimeout(() => {
+      clearOwlReaction(svg);
+      setOwlState(svg, svg.dataset.restState || getOwlRestState());
+    }, durationMs);
+    owlReactionTimers.set(svg, tid);
+  }
+
+  function showOwlMessage(text, ms, target) {
+    const emptySpeech = document.getElementById("empty-owl-speech");
+    const floatChip = document.getElementById("owl-speech-chip");
+    if (target === "empty" && emptySpeech && !elEmptyState.classList.contains("hidden")) {
+      emptySpeech.textContent = text;
+      emptySpeech.classList.add("show");
+      clearTimeout(owlEmptySpeechTimer);
+      owlEmptySpeechTimer = setTimeout(() => emptySpeech.classList.remove("show"), ms);
+      return;
+    }
+    if (floatChip) {
+      floatChip.textContent = text;
+      floatChip.classList.add("show");
+      clearTimeout(owlSpeechTimer);
+      owlSpeechTimer = setTimeout(() => floatChip.classList.remove("show"), ms);
+    }
+  }
+
+  function bindInteractiveOwl(btnId, svgId, heartSymbolId, speechTarget) {
+    const btn = document.getElementById(btnId);
+    const svg = document.getElementById(svgId);
+    if (!btn || !svg) return;
+    setOwlState(svg, getOwlRestState());
+
+    btn.addEventListener("click", () => {
+      if (svg.getAttribute("data-reaction") === "flustered") return;
+      const now = Date.now();
+      owlTapTimestamps = owlTapTimestamps.filter((ts) => now - ts <= 3000);
+      owlTapTimestamps.push(now);
+
+      if (owlTapTimestamps.length >= 5) {
+        owlTapTimestamps = [];
+        owlLastReaction = "flustered";
+        triggerOwlReaction(svg, "flustered", 2600, heartSymbolId);
+        showOwlMessage("Okay, okay, hello again!", 2600, speechTarget);
+        setTimeout(() => {
+          if (!svg.getAttribute("data-reaction")) {
+            setOwlState(svg, "success");
+          }
+        }, 2620);
+        return;
+      }
+
+      const options = [
+        { kind: "blush", ms: 2400 },
+        { kind: "boop", ms: 800 },
+        { kind: "happy-wiggle", ms: 1600 }
+      ].filter((o) => o.kind !== owlLastReaction);
+      const pick = options[Math.floor(Math.random() * options.length)];
+      owlLastReaction = pick.kind;
+      triggerOwlReaction(svg, pick.kind, pick.ms, heartSymbolId);
+
+      const line = OWL_SPEECH_LINES[Math.floor(Math.random() * OWL_SPEECH_LINES.length)];
+      showOwlMessage(line, 1800, speechTarget);
+    });
+  }
+
+  function initInteractiveOwls() {
+    bindInteractiveOwl("btn-topbar-owl", "topbar-owl", "owl-heart-top", "float");
+    bindInteractiveOwl("btn-empty-owl", "empty-owl", "owl-heart-empty", "empty");
+  }
+
   // Boot
+  initInteractiveOwls();
   session = loadSession();
   render();
 })();
