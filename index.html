@@ -93,21 +93,21 @@
       <div class="topbar-actions">
         <input id="file-import-input" class="sr-only" type="file" accept=".json,application/json" />
         <button id="btn-install" class="btn btn-compact hidden" type="button" title="Install app for offline use">Install</button>
-        <button id="btn-import" class="btn btn-compact" type="button">
+        <button id="btn-import" class="btn btn-compact" type="button" aria-label="Import count file" title="Import count file">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
             <polyline points="17 8 12 3 7 8"/>
             <line x1="12" y1="3" x2="12" y2="15"/>
           </svg>
-          <span>Import</span>
+          <span class="btn-label">Import</span>
         </button>
-        <button id="btn-export" class="btn btn-compact hidden" type="button">
+        <button id="btn-export" class="btn btn-compact hidden" type="button" aria-label="Export counts" title="Export counts">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
             <polyline points="16 6 12 2 8 6"/>
             <line x1="12" y1="2" x2="12" y2="15"/>
           </svg>
-          <span>Export</span>
+          <span class="btn-label">Export</span>
         </button>
         <button id="btn-theme" class="btn btn-icon" type="button" aria-label="Toggle light or dark theme" title="Toggle theme">
           <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -232,9 +232,13 @@
         </div>
       </div>
 
-      <div id="item-list-scroll" class="item-list-scroll">
-        <ul id="item-list" class="item-list" aria-label="Stock items"></ul>
-        <div id="list-empty-filter" class="list-empty-filter hidden">No items match this filter.</div>
+      <div class="list-body">
+        <div id="item-list-scroll" class="item-list-scroll">
+          <ul id="item-list" class="item-list" aria-label="Stock items"></ul>
+          <div id="list-empty-filter" class="list-empty-filter hidden">No items match this filter.</div>
+        </div>
+        <nav id="az-index" class="az-index hidden" aria-label="Jump to letter"></nav>
+        <div id="az-bubble" class="az-bubble hidden" aria-hidden="true"></div>
       </div>
     </main>
 

@@ -49,7 +49,16 @@
   const elProgressFill = document.getElementById("progress-bar-fill");
   const elUnsavedBadge = document.getElementById("unsaved-badge");
   const elItemList = document.getElementById("item-list");
+  const elItemListScroll = document.getElementById("item-list-scroll");
+  const elAzIndex = document.getElementById("az-index");
+  const elAzBubble = document.getElementById("az-bubble");
   const elListEmptyFilter = document.getElementById("list-empty-filter");
+
+  const AZ_KEYS = ["#"].concat(Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i)));
+  let azTargetByKey = Object.create(null);
+  let azBubbleTimer = null;
+  let azActiveKey = null;
+  let azDragging = false;
 
   // DOM refs — Flow Mode
   const elFlowView = document.getElementById("flow-view");
@@ -1148,11 +1157,16 @@
     }
 
     const frag = document.createDocumentFragment();
+    azTargetByKey = Object.create(null);
 
     for (let i = 0; i < visibleEntries.length; i++) {
       const { item, ev, idx } = visibleEntries[i];
 
       const li = document.createElement("li");
+      const letterKey = getAzIndexKey(item.name);
+      if (azTargetByKey[letterKey] === undefined) {
+        azTargetByKey[letterKey] = li;
+      }
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "item-row" + (item.rowId === selectedRowId ? " is-selected" : "");
@@ -1231,6 +1245,153 @@
     elItemList.innerHTML = "";
     elItemList.appendChild(frag);
     elListEmptyFilter.classList.toggle("hidden", visibleEntries.length > 0);
+    renderAzIndex(visibleEntries.length > 0);
+  }
+
+  // ==================== A-Z SIDE SCROLLER (List Mode Only) ====================
+  function getAzIndexKey(rawName) {
+    const s = String(rawName || "").trim();
+    if (!s) return "#";
+    const ch = s.charAt(0).toUpperCase();
+    if (ch >= "0" && ch <= "9") return "#";
+    if (ch >= "A" && ch <= "Z") return ch;
+    return "#";
+  }
+
+  function renderAzIndex(hasItems) {
+    if (!elAzIndex || !elItemListScroll) return;
+    if (!hasItems) {
+      elAzIndex.classList.add("hidden");
+      elItemListScroll.classList.remove("has-az-index");
+      hideAzBubble(true);
+      return;
+    }
+    elAzIndex.classList.remove("hidden");
+    elItemListScroll.classList.add("has-az-index");
+    if (elAzIndex.childElementCount !== AZ_KEYS.length) {
+      const frag = document.createDocumentFragment();
+      AZ_KEYS.forEach((key) => {
+        const span = document.createElement("span");
+        span.className = "az-letter";
+        span.dataset.letter = key;
+        span.textContent = key;
+        span.setAttribute("role", "button");
+        span.setAttribute("aria-label", key === "#" ? "Numbers" : key);
+        frag.appendChild(span);
+      });
+      elAzIndex.innerHTML = "";
+      elAzIndex.appendChild(frag);
+    }
+    Array.from(elAzIndex.children).forEach((el) => {
+      const k = el.dataset.letter;
+      const present = !!azTargetByKey[k];
+      el.classList.toggle("is-empty", !present);
+      el.setAttribute("aria-disabled", present ? "false" : "true");
+      el.classList.toggle("is-active", false);
+    });
+  }
+
+  function hideAzBubble(immediate) {
+    if (!elAzBubble) return;
+    clearTimeout(azBubbleTimer);
+    const doHide = () => {
+      elAzBubble.classList.add("hidden");
+      if (elAzIndex) {
+        elAzIndex.querySelectorAll(".az-letter.is-active").forEach((el) => el.classList.remove("is-active"));
+      }
+      azActiveKey = null;
+    };
+    if (immediate) doHide();
+    else azBubbleTimer = setTimeout(doHide, 450);
+  }
+
+  function showAzBubble(key) {
+    if (!elAzBubble) return;
+    clearTimeout(azBubbleTimer);
+    elAzBubble.textContent = key;
+    elAzBubble.classList.remove("hidden");
+    if (elAzIndex) {
+      elAzIndex.querySelectorAll(".az-letter").forEach((el) => {
+        el.classList.toggle("is-active", el.dataset.letter === key);
+      });
+    }
+  }
+
+  function jumpToAzKey(key) {
+    const targetLi = azTargetByKey[key];
+    if (!targetLi || !elItemListScroll) return false;
+    const targetTop = Math.max(0, targetLi.offsetTop - elItemListScroll.offsetTop);
+    elItemListScroll.scrollTop = targetTop;
+    showAzBubble(key);
+    return true;
+  }
+
+  function azKeyFromClientY(clientY) {
+    if (!elAzIndex) return null;
+    const rect = elAzIndex.getBoundingClientRect();
+    if (!rect || rect.height <= 0) return null;
+    const ratio = (clientY - rect.top) / rect.height;
+    const idx = Math.max(0, Math.min(AZ_KEYS.length - 1, Math.floor(ratio * AZ_KEYS.length)));
+    return AZ_KEYS[idx];
+  }
+
+  function handleAzPointerAt(clientY) {
+    const key = azKeyFromClientY(clientY);
+    if (!key || key === azActiveKey) return;
+    azActiveKey = key;
+    jumpToAzKey(key);
+  }
+
+  if (elAzIndex) {
+    elAzIndex.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      e.preventDefault();
+      e.stopPropagation();
+      azDragging = true;
+      azActiveKey = null;
+      if (typeof elAzIndex.setPointerCapture === "function") {
+        try { elAzIndex.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+      handleAzPointerAt(e.clientY);
+    });
+    elAzIndex.addEventListener("pointermove", (e) => {
+      if (!azDragging) return;
+      e.preventDefault();
+      e.stopPropagation();
+      handleAzPointerAt(e.clientY);
+    });
+    const endAzDrag = () => {
+      if (!azDragging) return;
+      azDragging = false;
+      hideAzBubble(false);
+    };
+    elAzIndex.addEventListener("pointerup", endAzDrag);
+    elAzIndex.addEventListener("pointercancel", endAzDrag);
+    // Safari touch fallback so dragging the index never scrolls the list/page
+    elAzIndex.addEventListener("touchstart", (e) => {
+      if (e.touches && e.touches.length) {
+        e.preventDefault();
+        e.stopPropagation();
+        azDragging = true;
+        azActiveKey = null;
+        handleAzPointerAt(e.touches[0].clientY);
+      }
+    }, { passive: false });
+    elAzIndex.addEventListener("touchmove", (e) => {
+      if (e.touches && e.touches.length) {
+        e.preventDefault();
+        e.stopPropagation();
+        handleAzPointerAt(e.touches[0].clientY);
+      }
+    }, { passive: false });
+    elAzIndex.addEventListener("touchend", () => {
+      azDragging = false;
+      hideAzBubble(false);
+    });
+    elAzIndex.addEventListener("touchcancel", () => {
+      azDragging = false;
+      hideAzBubble(false);
+    });
   }
 
   // ==================== PHONE EXPORT (SHARE SHEET + DOWNLOAD FALLBACK) ====================
