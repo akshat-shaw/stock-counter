@@ -1472,7 +1472,7 @@
     const hasUnsaved = !!session.hasUnexportedChanges;
     elUnsavedBadge.classList.toggle("hidden", !hasUnsaved);
     elBtnExport.classList.toggle("btn-accent", hasUnsaved);
-    elBtnCopyMac.classList.toggle("btn-accent", hasUnsaved);
+    elBtnCopyMac.classList.toggle("btn-accent", totalItems > 0);
 
     document.querySelectorAll(".filter-pill").forEach((b) => {
       const active = b.dataset.filter === activeFilter;
@@ -1925,8 +1925,6 @@
   const OWL_REDUCED_MQ = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   const owlReactionTimers = new WeakMap();
   const owlSuccessTimers = new WeakMap();
-  let owlSpeechTimer = null;
-  let owlEmptySpeechTimer = null;
   let owlLastReaction = "";
   let owlTapTimestamps = [];
 
@@ -2007,19 +2005,11 @@
 
   function showOwlMessage(text, ms, target) {
     const homeSpeech = document.getElementById("home-owl-speech");
-    const floatChip = document.getElementById("owl-speech-chip");
     if (target === "home" && homeSpeech && !elHomeView.classList.contains("hidden")) {
       homeSpeech.textContent = text;
       homeSpeech.classList.add("show");
       clearTimeout(owlHomeSpeechTimer);
       owlHomeSpeechTimer = setTimeout(() => homeSpeech.classList.remove("show"), ms);
-      return;
-    }
-    if (floatChip) {
-      floatChip.textContent = text;
-      floatChip.classList.add("show");
-      clearTimeout(owlSpeechTimer);
-      owlSpeechTimer = setTimeout(() => floatChip.classList.remove("show"), ms);
     }
   }
 
@@ -2063,7 +2053,6 @@
   }
 
   function initInteractiveOwls() {
-    bindInteractiveOwl("btn-topbar-owl", "topbar-owl", "owl-heart-top", "float");
     bindInteractiveOwl("btn-home-owl", "home-owl", "owl-heart-home", "home");
   }
 

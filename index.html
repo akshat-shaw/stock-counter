@@ -167,7 +167,7 @@
           </div>
           <div class="home-card-actions home-actions-pair">
             <button id="btn-home-import" class="btn btn-card-soft" type="button">Choose count file</button>
-            <button id="btn-home-paste" class="btn btn-card-soft" type="button">Paste from Mac</button>
+            <button id="btn-home-paste" class="btn btn-card-warm" type="button">Paste from Mac</button>
           </div>
         </article>
       </div>
@@ -177,63 +177,10 @@
     <header id="list-topbar" class="topbar topbar-list hidden">
       <div class="topbar-main-row">
         <div class="brand-wrap">
-          <button id="btn-topbar-owl" class="owl-btn owl-btn-sm" type="button" aria-label="Say hello to the owl" title="Say hello to the owl">
-          <svg id="topbar-owl" class="owl owl-icon" data-state="idle" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true">
-            <defs>
-              <symbol id="owl-heart-top" viewBox="0 0 10 10">
-                <path d="M5 8.8 C5 8.8 1 6.1 1 3.4 C1 2.0 2.1 1 3.3 1 C4.1 1 4.7 1.4 5 2.0 C5.3 1.4 5.9 1 6.7 1 C7.9 1 9 2.0 9 3.4 C9 6.1 5 8.8 5 8.8 Z" fill="var(--accent)"/>
-              </symbol>
-            </defs>
-            <g class="owl-tilt">
-              <g class="owl-root">
-                <g class="owl-body">
-                  <path d="M14 16 L11 4 L25 11 Z" fill="var(--owl-body)"/>
-                  <path d="M50 16 L53 4 L39 11 Z" fill="var(--owl-body)"/>
-                  <path d="M12 32 C12 17 21 9 32 9 C43 9 52 17 52 32 L52 43 C52 53 44 59 32 59 C20 59 12 53 12 43 Z" fill="var(--owl-body)"/>
-                  <ellipse cx="32" cy="47" rx="11" ry="8" fill="var(--owl-belly)"/>
-                </g>
-                <g class="owl-blush" aria-hidden="true">
-                  <ellipse cx="17" cy="37" rx="4.5" ry="2.8" fill="#F4A3A0"/>
-                  <ellipse cx="47" cy="37" rx="4.5" ry="2.8" fill="#F4A3A0"/>
-                </g>
-                <g class="owl-eyes">
-                  <g class="owl-whites">
-                    <circle cx="23.5" cy="29" r="8.5" fill="var(--owl-eye)"/>
-                    <circle cx="40.5" cy="29" r="8.5" fill="var(--owl-eye)"/>
-                  </g>
-                  <g class="pupils">
-                    <g class="pupil-unit">
-                      <circle class="pupil" cx="24.5" cy="29.5" r="3.6" fill="var(--owl-ink)"/>
-                      <circle class="pupil-hl" cx="23.2" cy="28.1" r="1.1" fill="#FFFFFF" opacity="0.9"/>
-                    </g>
-                    <g class="pupil-unit">
-                      <circle class="pupil" cx="39.5" cy="29.5" r="3.6" fill="var(--owl-ink)"/>
-                      <circle class="pupil-hl" cx="38.2" cy="28.1" r="1.1" fill="#FFFFFF" opacity="0.9"/>
-                    </g>
-                  </g>
-                  <g class="owl-happy-arcs" aria-hidden="true">
-                    <path d="M18 30.5 Q23.5 25 29 30.5" fill="none" stroke="var(--owl-ink)" stroke-width="2.1" stroke-linecap="round"/>
-                    <path d="M35 30.5 Q40.5 25 46 30.5" fill="none" stroke="var(--owl-ink)" stroke-width="2.1" stroke-linecap="round"/>
-                  </g>
-                  <g class="owl-flustered-arcs" aria-hidden="true">
-                    <path d="M18.5 31 L23.5 26 L28.5 31" fill="none" stroke="var(--owl-ink)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
-                    <path d="M35.5 31 L40.5 26 L45.5 31" fill="none" stroke="var(--owl-ink)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
-                  </g>
-                  <g class="owl-half-lids" aria-hidden="true">
-                    <path d="M14.8 29 A8.7 8.7 0 0 1 32.2 29 L32.2 30.2 Q23.5 31.4 14.8 30.2 Z" fill="var(--owl-body)"/>
-                    <path d="M31.8 29 A8.7 8.7 0 0 1 49.2 29 L49.2 30.2 Q40.5 31.4 31.8 30.2 Z" fill="var(--owl-body)"/>
-                  </g>
-                </g>
-                <path d="M29.5 35 L34.5 35 L32 39.5 Z" fill="var(--owl-ink)"/>
-              </g>
-            </g>
-            <g class="owl-hearts" aria-hidden="true"></g>
-          </svg>
-        </button>
-        <div class="brand-meta">
-          <div class="brand-title">Stock Count</div>
-          <div id="header-date" class="brand-sub">No file loaded</div>
-        </div>
+          <div class="brand-meta">
+            <div class="brand-title">Stock Count</div>
+            <div id="header-date" class="brand-sub">No file loaded</div>
+          </div>
         </div>
         <div class="topbar-util">
           <button id="btn-install" class="btn btn-compact hidden" type="button" title="Install app for offline use">Install</button>
@@ -317,7 +264,7 @@
         </div>
         <div class="transfer-row">
           <button id="btn-paste-mac" class="btn btn-compact" type="button">Paste from Mac</button>
-          <button id="btn-copy-mac" class="btn btn-compact" type="button">Copy for Mac</button>
+          <button id="btn-copy-mac" class="btn btn-compact btn-accent" type="button">Copy for Mac</button>
         </div>
       </div>
 
@@ -464,7 +411,6 @@
     </div>
   </div>
 
-  <div id="owl-speech-chip" class="owl-speech-chip" role="status" aria-live="polite"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="./calc.js"></script>
