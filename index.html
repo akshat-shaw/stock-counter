@@ -28,8 +28,134 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Bar (List & Empty Mode) -->
-    <header id="list-topbar" class="topbar">
+    <!-- Home Top Bar -->
+    <header id="home-topbar" class="topbar topbar-home">
+      <div class="brand-wrap">
+        <div class="brand-meta">
+          <div class="brand-title home-suite-title">Shop Ledger Suite</div>
+          <div class="brand-sub">Stock Count</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-home-install" class="btn btn-compact hidden" type="button" title="Install app for offline use">Install</button>
+        <button id="btn-home-theme" class="btn btn-icon" type="button" aria-label="Toggle light or dark theme" title="Toggle theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Home Screen (shown on start & when Home is tapped) -->
+    <main id="home-view" class="home-view" aria-label="Stock Count Home">
+      <section class="home-hero">
+        <div class="home-owl-stage">
+          <div class="home-owl-halo" aria-hidden="true"></div>
+          <button id="btn-home-owl" class="owl-btn owl-btn-lg" type="button" aria-label="Say hello to the owl" title="Say hello to the owl">
+            <svg id="home-owl" class="owl owl-icon" data-state="idle" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">
+              <defs>
+                <symbol id="owl-heart-home" viewBox="0 0 10 10">
+                  <path d="M5 8.8 C5 8.8 1 6.1 1 3.4 C1 2.0 2.1 1 3.3 1 C4.1 1 4.7 1.4 5 2.0 C5.3 1.4 5.9 1 6.7 1 C7.9 1 9 2.0 9 3.4 C9 6.1 5 8.8 5 8.8 Z" fill="var(--accent)"/>
+                </symbol>
+              </defs>
+              <g class="owl-tilt">
+                <g class="owl-root">
+                  <g class="owl-body">
+                    <path d="M14 16 L11 4 L25 11 Z" fill="var(--owl-body)"/>
+                    <path d="M50 16 L53 4 L39 11 Z" fill="var(--owl-body)"/>
+                    <path d="M12 32 C12 17 21 9 32 9 C43 9 52 17 52 32 L52 43 C52 53 44 59 32 59 C20 59 12 53 12 43 Z" fill="var(--owl-body)"/>
+                    <ellipse cx="32" cy="47" rx="11" ry="8" fill="var(--owl-belly)"/>
+                  </g>
+                  <g class="owl-blush" aria-hidden="true">
+                    <ellipse cx="17" cy="37" rx="4.5" ry="2.8" fill="#F4A3A0"/>
+                    <ellipse cx="47" cy="37" rx="4.5" ry="2.8" fill="#F4A3A0"/>
+                  </g>
+                  <g class="owl-eyes">
+                    <g class="owl-whites">
+                      <circle cx="23.5" cy="29" r="8.5" fill="var(--owl-eye)"/>
+                      <circle cx="40.5" cy="29" r="8.5" fill="var(--owl-eye)"/>
+                    </g>
+                    <g class="pupils">
+                      <g class="pupil-unit">
+                        <circle class="pupil" cx="24.5" cy="29.5" r="3.6" fill="var(--owl-ink)"/>
+                        <circle class="pupil-hl" cx="23.2" cy="28.1" r="1.1" fill="#FFFFFF" opacity="0.9"/>
+                      </g>
+                      <g class="pupil-unit">
+                        <circle class="pupil" cx="39.5" cy="29.5" r="3.6" fill="var(--owl-ink)"/>
+                        <circle class="pupil-hl" cx="38.2" cy="28.1" r="1.1" fill="#FFFFFF" opacity="0.9"/>
+                      </g>
+                    </g>
+                    <g class="owl-happy-arcs" aria-hidden="true">
+                      <path d="M18 30.5 Q23.5 25 29 30.5" fill="none" stroke="var(--owl-ink)" stroke-width="2.1" stroke-linecap="round"/>
+                      <path d="M35 30.5 Q40.5 25 46 30.5" fill="none" stroke="var(--owl-ink)" stroke-width="2.1" stroke-linecap="round"/>
+                    </g>
+                    <g class="owl-flustered-arcs" aria-hidden="true">
+                      <path d="M18.5 31 L23.5 26 L28.5 31" fill="none" stroke="var(--owl-ink)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+                      <path d="M35.5 31 L40.5 26 L45.5 31" fill="none" stroke="var(--owl-ink)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+                    </g>
+                    <g class="owl-half-lids" aria-hidden="true">
+                      <path d="M14.8 29 A8.7 8.7 0 0 1 32.2 29 L32.2 30.2 Q23.5 31.4 14.8 30.2 Z" fill="var(--owl-body)"/>
+                      <path d="M31.8 29 A8.7 8.7 0 0 1 49.2 29 L49.2 30.2 Q40.5 31.4 31.8 30.2 Z" fill="var(--owl-body)"/>
+                    </g>
+                  </g>
+                  <path d="M29.5 35 L34.5 35 L32 39.5 Z" fill="var(--owl-ink)"/>
+                </g>
+              </g>
+              <g class="owl-hearts" aria-hidden="true"></g>
+            </svg>
+          </button>
+        </div>
+        <div class="home-greeting-body">
+          <div class="home-title-row">
+            <h1 id="home-greeting-title" class="home-greeting-title">Good evening</h1>
+            <span id="home-owl-speech" class="owl-speech-inline" role="status" aria-live="polite"></span>
+          </div>
+          <p class="home-greeting-sub">Offline stock counting notebook, ready whenever you need it.</p>
+        </div>
+      </section>
+
+      <div class="home-cards">
+        <!-- Resume Active Count Card (only visible when a count session is in progress) -->
+        <article id="home-resume-card" class="home-card hidden">
+          <div>
+            <div class="home-card-kicker">Count in progress · <span id="home-resume-date"></span></div>
+            <h2 class="home-card-title">Stock Counting</h2>
+            <div class="home-resume-meta">
+              <span id="home-resume-stats" class="num">0 of 0 counted</span>
+              <span id="home-resume-unsaved" class="unsaved-badge hidden">Not exported</span>
+            </div>
+            <div class="progress-bar-track home-progress-track" aria-hidden="true">
+              <div id="home-resume-fill" class="progress-bar-fill"></div>
+            </div>
+            <div id="home-resume-pos" class="home-card-status"></div>
+          </div>
+          <div class="home-card-actions">
+            <button id="btn-home-resume" class="btn btn-primary home-primary-btn" type="button">Back to stock counting</button>
+          </div>
+        </article>
+
+        <!-- Start / Import Card -->
+        <article id="home-import-card" class="home-card">
+          <div>
+            <div class="home-card-kicker">Closing Stock sync</div>
+            <h2 id="home-import-title" class="home-card-title">Start stock count</h2>
+            <p class="home-card-desc">Export today's list from Closing Stock on your Mac, then load the file or paste the copied text here.</p>
+            <div id="home-import-error" class="empty-error hidden" role="alert"></div>
+          </div>
+          <div class="home-card-actions home-actions-pair">
+            <button id="btn-home-import" class="btn btn-card-soft" type="button">Choose count file</button>
+            <button id="btn-home-paste" class="btn btn-card-soft" type="button">Paste from Mac</button>
+          </div>
+        </article>
+      </div>
+    </main>
+
+    <!-- Top Bar (Counting Mode) -->
+    <header id="list-topbar" class="topbar hidden">
       <div class="brand-wrap">
         <button id="btn-topbar-owl" class="owl-btn owl-btn-sm" type="button" aria-label="Say hello to the owl" title="Say hello to the owl">
           <svg id="topbar-owl" class="owl owl-icon" data-state="idle" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true">
@@ -92,6 +218,13 @@
 
       <div class="topbar-actions">
         <input id="file-import-input" class="sr-only" type="file" accept=".json,application/json" />
+        <button id="btn-list-home" class="btn btn-compact btn-home" type="button" aria-label="Go to Home page" title="Home">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5"/>
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>
+          </svg>
+          <span>Home</span>
+        </button>
         <button id="btn-install" class="btn btn-compact hidden" type="button" title="Install app for offline use">Install</button>
         <button id="btn-import" class="btn btn-compact" type="button" aria-label="Import count file" title="Import count file">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -120,73 +253,6 @@
         </button>
       </div>
     </header>
-
-    <!-- Empty State (no count file loaded) -->
-    <main id="empty-state" class="empty-state">
-      <div class="empty-owl-stage">
-        <div id="empty-owl-speech" class="owl-speech-inline" role="status" aria-live="polite"></div>
-        <button id="btn-empty-owl" class="owl-btn owl-btn-lg" type="button" aria-label="Say hello to the owl" title="Say hello to the owl">
-          <svg id="empty-owl" class="owl owl-icon" data-state="idle" viewBox="0 0 64 64" width="68" height="68" aria-hidden="true">
-            <defs>
-              <symbol id="owl-heart-empty" viewBox="0 0 10 10">
-                <path d="M5 8.8 C5 8.8 1 6.1 1 3.4 C1 2.0 2.1 1 3.3 1 C4.1 1 4.7 1.4 5 2.0 C5.3 1.4 5.9 1 6.7 1 C7.9 1 9 2.0 9 3.4 C9 6.1 5 8.8 5 8.8 Z" fill="var(--accent)"/>
-              </symbol>
-            </defs>
-            <g class="owl-tilt">
-              <g class="owl-root">
-                <g class="owl-body">
-                  <path d="M14 16 L11 4 L25 11 Z" fill="var(--owl-body)"/>
-                  <path d="M50 16 L53 4 L39 11 Z" fill="var(--owl-body)"/>
-                  <path d="M12 32 C12 17 21 9 32 9 C43 9 52 17 52 32 L52 43 C52 53 44 59 32 59 C20 59 12 53 12 43 Z" fill="var(--owl-body)"/>
-                  <ellipse cx="32" cy="47" rx="11" ry="8" fill="var(--owl-belly)"/>
-                </g>
-                <g class="owl-blush" aria-hidden="true">
-                  <ellipse cx="17" cy="37" rx="4.5" ry="2.8" fill="#F4A3A0"/>
-                  <ellipse cx="47" cy="37" rx="4.5" ry="2.8" fill="#F4A3A0"/>
-                </g>
-                <g class="owl-eyes">
-                  <g class="owl-whites">
-                    <circle cx="23.5" cy="29" r="8.5" fill="var(--owl-eye)"/>
-                    <circle cx="40.5" cy="29" r="8.5" fill="var(--owl-eye)"/>
-                  </g>
-                  <g class="pupils">
-                    <g class="pupil-unit">
-                      <circle class="pupil" cx="24.5" cy="29.5" r="3.6" fill="var(--owl-ink)"/>
-                      <circle class="pupil-hl" cx="23.2" cy="28.1" r="1.1" fill="#FFFFFF" opacity="0.9"/>
-                    </g>
-                    <g class="pupil-unit">
-                      <circle class="pupil" cx="39.5" cy="29.5" r="3.6" fill="var(--owl-ink)"/>
-                      <circle class="pupil-hl" cx="38.2" cy="28.1" r="1.1" fill="#FFFFFF" opacity="0.9"/>
-                    </g>
-                  </g>
-                  <g class="owl-happy-arcs" aria-hidden="true">
-                    <path d="M18 30.5 Q23.5 25 29 30.5" fill="none" stroke="var(--owl-ink)" stroke-width="2.1" stroke-linecap="round"/>
-                    <path d="M35 30.5 Q40.5 25 46 30.5" fill="none" stroke="var(--owl-ink)" stroke-width="2.1" stroke-linecap="round"/>
-                  </g>
-                  <g class="owl-flustered-arcs" aria-hidden="true">
-                    <path d="M18.5 31 L23.5 26 L28.5 31" fill="none" stroke="var(--owl-ink)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
-                    <path d="M35.5 31 L40.5 26 L45.5 31" fill="none" stroke="var(--owl-ink)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
-                  </g>
-                  <g class="owl-half-lids" aria-hidden="true">
-                    <path d="M14.8 29 A8.7 8.7 0 0 1 32.2 29 L32.2 30.2 Q23.5 31.4 14.8 30.2 Z" fill="var(--owl-body)"/>
-                    <path d="M31.8 29 A8.7 8.7 0 0 1 49.2 29 L49.2 30.2 Q40.5 31.4 31.8 30.2 Z" fill="var(--owl-body)"/>
-                  </g>
-                </g>
-                <path d="M29.5 35 L34.5 35 L32 39.5 Z" fill="var(--owl-ink)"/>
-              </g>
-            </g>
-            <g class="owl-hearts" aria-hidden="true"></g>
-          </svg>
-        </button>
-      </div>
-      <h1 class="empty-title">Import a count file</h1>
-      <p class="empty-desc">Export today's list from Closing Stock on your Mac, then pick the JSON file here to start counting offline.</p>
-      <div id="empty-error" class="empty-error hidden" role="alert"></div>
-      <div class="empty-actions">
-        <button id="btn-empty-import" class="btn btn-primary" type="button">Choose count file</button>
-        <button id="btn-empty-paste" class="btn" type="button">Paste from Mac</button>
-      </div>
-    </main>
 
     <!-- List Mode -->
     <main id="list-view" class="list-view hidden">

@@ -3,14 +3,20 @@
   "use strict";
 
   const STORAGE_KEY = "sls_phone_counting_v1";
+  const NAV_KEY = "sls_phone_counting_nav_v1";
   const THEME_KEY = "sls_counting_theme_v1";
 
   const Calc = window.CountingCalc;
 
   let session = null; // { formatVersion, exportId, businessDate, exportedAt, items[], hasUnexportedChanges, lastExportedAt }
+  let screen = "home"; // "home" | "count"
   let activeFilter = "all"; // "all" | "uncounted" | "counted"
   let searchQuery = "";
   let selectedRowId = null;
+  let savedScrollTop = 0;
+  let pendingScrollRestore = false;
+  let scrollSaveTimer = null;
+  let owlHomeSpeechTimer = null;
   let pendingImportSession = null;
   let toastTimer = null;
 
@@ -24,18 +30,33 @@
   let flowPendingKey = null; // key waiting for Add / Replace / Cancel modal
   let flowUndoStack = []; // [{ itemIndex, prevEntries, flowPos }]
 
-  // DOM refs — List & Shell
+  // DOM refs — Home & Shell
+  const elHomeTopbar = document.getElementById("home-topbar");
+  const elBtnHomeInstall = document.getElementById("btn-home-install");
+  const elBtnHomeTheme = document.getElementById("btn-home-theme");
+  const elHomeView = document.getElementById("home-view");
+  const elHomeGreetingTitle = document.getElementById("home-greeting-title");
+  const elHomeResumeCard = document.getElementById("home-resume-card");
+  const elHomeResumeDate = document.getElementById("home-resume-date");
+  const elHomeResumeStats = document.getElementById("home-resume-stats");
+  const elHomeResumeUnsaved = document.getElementById("home-resume-unsaved");
+  const elHomeResumeFill = document.getElementById("home-resume-fill");
+  const elHomeResumePos = document.getElementById("home-resume-pos");
+  const elBtnHomeResume = document.getElementById("btn-home-resume");
+  const elHomeImportTitle = document.getElementById("home-import-title");
+  const elHomeError = document.getElementById("home-import-error");
+  const elBtnHomeImport = document.getElementById("btn-home-import");
+  const elBtnHomePaste = document.getElementById("btn-home-paste");
+
+  // DOM refs — List & Counting Topbar
   const elListTopbar = document.getElementById("list-topbar");
+  const elBtnListHome = document.getElementById("btn-list-home");
   const elHeaderDate = document.getElementById("header-date");
-  const elEmptyState = document.getElementById("empty-state");
-  const elEmptyError = document.getElementById("empty-error");
   const elListView = document.getElementById("list-view");
   const elFileInput = document.getElementById("file-import-input");
   const elBtnImport = document.getElementById("btn-import");
   const elBtnExport = document.getElementById("btn-export");
   const elBtnInstall = document.getElementById("btn-install");
-  const elBtnEmptyImport = document.getElementById("btn-empty-import");
-  const elBtnEmptyPaste = document.getElementById("btn-empty-paste");
   const elBtnPasteMac = document.getElementById("btn-paste-mac");
   const elBtnCopyMac = document.getElementById("btn-copy-mac");
   const elBtnTheme = document.getElementById("btn-theme");
@@ -191,10 +212,13 @@
     } catch (_) {}
   }
 
-  elBtnTheme.addEventListener("click", () => {
+  function toggleTheme() {
     const isDark = document.documentElement.dataset.theme === "dark";
     applyTheme(isDark ? "light" : "dark");
-  });
+  }
+
+  elBtnTheme.addEventListener("click", toggleTheme);
+  if (elBtnHomeTheme) elBtnHomeTheme.addEventListener("click", toggleTheme);
 
   // ---------- Persistence ----------
   function saveSession() {
@@ -309,15 +333,22 @@
 
   function commitImportedSession(nextSession) {
     session = nextSession;
+    screen = "count";
     mode = "list";
     activeFilter = "all";
     searchQuery = "";
     selectedRowId = null;
+    savedScrollTop = 0;
+    pendingScrollRestore = true;
+    flowQueue = [];
+    flowPos = 0;
     flowUndoStack = [];
     elSearchInput.value = "";
     elBtnSearchClear.classList.add("hidden");
-    elEmptyError.classList.add("hidden");
+    syncFilterPills();
+    elHomeError.classList.add("hidden");
     saveSession();
+    saveNavState();
     render();
     showToast(`Loaded ${session.items.length} items for ${formatDisplayDate(session.businessDate)}`);
   }
@@ -325,9 +356,9 @@
   function handleImportText(rawText, source) {
     const res = parseAndValidateImport(rawText);
     if (!res.ok) {
-      if (!session) {
-        elEmptyError.textContent = res.error;
-        elEmptyError.classList.remove("hidden");
+      if (screen === "home") {
+        elHomeError.textContent = res.error;
+        elHomeError.classList.remove("hidden");
       } else {
         showToast(res.error);
       }
@@ -463,8 +494,10 @@
   }
 
   elBtnImport.addEventListener("click", triggerFilePicker);
-  elBtnEmptyImport.addEventListener("click", triggerFilePicker);
-  elBtnEmptyPaste.addEventListener("click", () => { pasteFromMac(); });
+  elBtnHomeImport.addEventListener("click", triggerFilePicker);
+  elBtnHomePaste.addEventListener("click", () => { pasteFromMac(); });
+  elBtnListHome.addEventListener("click", () => { goHome(); });
+  elBtnHomeResume.addEventListener("click", () => { resumeCounting(); });
   elBtnPasteMac.addEventListener("click", () => { pasteFromMac(); });
   elBtnCopyMac.addEventListener("click", () => { copyForMac(); });
   elFileInput.addEventListener("change", (e) => {
@@ -524,18 +557,174 @@
     if (next) commitImportedSession(next);
   });
 
+  // ---------- Navigation State & Home ----------
+  function syncFilterPills() {
+    document.querySelectorAll(".filter-pill").forEach((b) => {
+      const active = b.dataset.filter === activeFilter;
+      b.classList.toggle("is-active", active);
+      b.setAttribute("aria-selected", active ? "true" : "false");
+    });
+  }
+
+  function getGreetingTitle() {
+    const h = new Date().getHours();
+    if (h < 12) return "Good morning";
+    if (h < 17) return "Good afternoon";
+    return "Good evening";
+  }
+
+  function captureCurrentScrollTop() {
+    const listScrollEl = document.getElementById("item-list-scroll");
+    if (listScrollEl && screen === "count" && mode === "list" && !elListView.classList.contains("hidden")) {
+      savedScrollTop = listScrollEl.scrollTop;
+    }
+  }
+
+  function saveNavState() {
+    if (!session) {
+      try { localStorage.removeItem(NAV_KEY); } catch (_) {}
+      return;
+    }
+    captureCurrentScrollTop();
+    const payload = {
+      exportId: session.exportId || "",
+      businessDate: session.businessDate || "",
+      mode: mode === "flow" ? "flow" : "list",
+      activeFilter,
+      searchQuery,
+      selectedRowId,
+      listScrollTop: savedScrollTop,
+      flowQueue: Array.isArray(flowQueue) ? flowQueue.slice() : [],
+      flowPos
+    };
+    try {
+      localStorage.setItem(NAV_KEY, JSON.stringify(payload));
+    } catch (_) {}
+  }
+
+  function loadNavState() {
+    if (!session) return;
+    try {
+      const raw = localStorage.getItem(NAV_KEY);
+      if (!raw) return;
+      const nav = JSON.parse(raw);
+      if (!nav || typeof nav !== "object") return;
+      if (nav.exportId !== (session.exportId || "") || nav.businessDate !== (session.businessDate || "")) {
+        return;
+      }
+      if (nav.activeFilter === "all" || nav.activeFilter === "uncounted" || nav.activeFilter === "counted") {
+        activeFilter = nav.activeFilter;
+      }
+      searchQuery = typeof nav.searchQuery === "string" ? nav.searchQuery : "";
+      elSearchInput.value = searchQuery;
+      elBtnSearchClear.classList.toggle("hidden", !searchQuery);
+      selectedRowId = typeof nav.selectedRowId === "string" ? nav.selectedRowId : null;
+      savedScrollTop = typeof nav.listScrollTop === "number" && Number.isFinite(nav.listScrollTop) && nav.listScrollTop >= 0
+        ? nav.listScrollTop
+        : 0;
+
+      if (nav.mode === "flow" && Array.isArray(nav.flowQueue) && nav.flowQueue.length > 0) {
+        const maxIdx = session.items.length;
+        const cleanQueue = nav.flowQueue.filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < maxIdx);
+        if (cleanQueue.length > 0) {
+          mode = "flow";
+          flowQueue = cleanQueue;
+          flowPos = Number.isInteger(nav.flowPos) ? Math.max(0, Math.min(nav.flowPos, cleanQueue.length - 1)) : 0;
+        }
+      }
+      syncFilterPills();
+    } catch (_) {}
+  }
+
+  function goHome() {
+    captureCurrentScrollTop();
+    saveNavState();
+    screen = "home";
+    elHomeError.classList.add("hidden");
+    render();
+  }
+
+  function resumeCounting() {
+    if (!session || !Array.isArray(session.items) || session.items.length === 0) return;
+    screen = "count";
+    pendingScrollRestore = true;
+    elHomeError.classList.add("hidden");
+    render();
+    saveNavState();
+  }
+
+  function renderHome() {
+    elHomeGreetingTitle.textContent = getGreetingTitle();
+    const hasSession = Boolean(session && Array.isArray(session.items) && session.items.length > 0);
+    elHomeResumeCard.classList.toggle("hidden", !hasSession);
+    elHomeImportTitle.textContent = hasSession ? "Load a different file" : "Start stock count";
+    if (!hasSession) return;
+
+    const total = session.items.length;
+    let counted = 0;
+    for (let i = 0; i < total; i++) {
+      if (Calc.evaluateEntries(session.items[i].entries).counted) counted += 1;
+    }
+    const pct = total > 0 ? Math.round((counted / total) * 100) : 0;
+    elHomeResumeDate.textContent = formatDisplayDate(session.businessDate);
+    elHomeResumeStats.textContent = `${counted} of ${total} counted`;
+    elHomeResumeUnsaved.classList.toggle("hidden", !session.hasUnexportedChanges);
+    elHomeResumeFill.style.width = `${pct}%`;
+
+    if (mode === "flow" && flowQueue.length > 0) {
+      const idx = flowQueue[Math.max(0, Math.min(flowPos, flowQueue.length - 1))];
+      const curItem = session.items[idx];
+      if (curItem) {
+        elHomeResumePos.textContent = `Flow mode · #${curItem.serial} ${curItem.name} (${flowPos + 1} of ${flowQueue.length})`;
+        return;
+      }
+    }
+
+    const posBits = [];
+    if (activeFilter === "uncounted") posBits.push("Filter: Not counted");
+    else if (activeFilter === "counted") posBits.push("Filter: Counted");
+    else posBits.push("All items");
+    if (searchQuery) posBits.push(`Search: "${searchQuery}"`);
+    if (selectedRowId) {
+      const sel = session.items.find((it) => it.rowId === selectedRowId);
+      if (sel) posBits.push(`#${sel.serial} ${sel.name}`);
+    } else if (savedScrollTop > 20) {
+      posBits.push("Saved list position");
+    }
+    elHomeResumePos.textContent = posBits.join(" · ");
+  }
+
+  const elScrollPersistTarget = document.getElementById("item-list-scroll");
+  if (elScrollPersistTarget) {
+    elScrollPersistTarget.addEventListener("scroll", () => {
+      if (screen !== "count" || mode !== "list") return;
+      savedScrollTop = elScrollPersistTarget.scrollTop;
+      clearTimeout(scrollSaveTimer);
+      scrollSaveTimer = setTimeout(saveNavState, 100);
+    }, { passive: true });
+  }
+
+  window.addEventListener("pagehide", saveNavState);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") saveNavState();
+  });
+
   // ---------- Search & Filters ----------
   elSearchInput.addEventListener("input", () => {
     searchQuery = elSearchInput.value.trim().toLowerCase();
     elBtnSearchClear.classList.toggle("hidden", !searchQuery);
+    savedScrollTop = 0;
     renderList();
+    saveNavState();
   });
 
   elBtnSearchClear.addEventListener("click", () => {
     elSearchInput.value = "";
     searchQuery = "";
+    savedScrollTop = 0;
     elBtnSearchClear.classList.add("hidden");
     renderList();
+    saveNavState();
     elSearchInput.focus();
   });
 
@@ -544,12 +733,10 @@
       const f = btn.dataset.filter;
       if (!f || f === activeFilter) return;
       activeFilter = f;
-      document.querySelectorAll(".filter-pill").forEach((b) => {
-        const active = b.dataset.filter === activeFilter;
-        b.classList.toggle("is-active", active);
-        b.setAttribute("aria-selected", active ? "true" : "false");
-      });
+      savedScrollTop = 0;
+      syncFilterPills();
       renderList();
+      saveNavState();
     });
   });
 
@@ -746,6 +933,7 @@
     if (nextPos >= flowQueue.length) {
       resetFlowDraft();
       renderFlow();
+      saveNavState();
       const totalCounted = session.items.filter(it => Calc.evaluateEntries(it.entries).counted).length;
       showToast(`Reached end of list (${totalCounted} of ${session.items.length} counted)`);
       return false;
@@ -755,6 +943,7 @@
     if (item) selectedRowId = item.rowId;
     resetFlowDraft();
     renderFlow();
+    saveNavState();
     return true;
   }
 
@@ -828,6 +1017,7 @@
     selectedRowId = item.rowId;
     resetFlowDraft();
     renderFlow();
+    saveNavState();
     showToast(`Undid #${item.serial} ${item.name}`);
   }
 
@@ -1013,19 +1203,24 @@
 
   // ---------- Rendering ----------
   function render() {
-    if (!session) {
-      elListTopbar.classList.remove("hidden");
-      elBtnExport.classList.add("hidden");
-      elHeaderDate.textContent = "No file loaded";
-      elEmptyState.classList.remove("hidden");
+    const azBubble = document.getElementById("az-bubble");
+    if (!session || screen === "home") {
+      if (azBubble) azBubble.classList.add("hidden");
+      elHomeTopbar.classList.remove("hidden");
+      elHomeView.classList.remove("hidden");
+      elListTopbar.classList.add("hidden");
       elListView.classList.add("hidden");
       elFlowView.classList.add("hidden");
+      renderHome();
       return;
     }
 
+    elHomeTopbar.classList.add("hidden");
+    elHomeView.classList.add("hidden");
+
     if (mode === "flow") {
+      if (azBubble) azBubble.classList.add("hidden");
       elListTopbar.classList.add("hidden");
-      elEmptyState.classList.add("hidden");
       elListView.classList.add("hidden");
       elFlowView.classList.remove("hidden");
       renderFlow();
@@ -1035,10 +1230,23 @@
     elListTopbar.classList.remove("hidden");
     elBtnExport.classList.remove("hidden");
     elHeaderDate.textContent = formatDisplayDate(session.businessDate);
-    elEmptyState.classList.add("hidden");
     elFlowView.classList.add("hidden");
     elListView.classList.remove("hidden");
     renderList();
+
+    if (pendingScrollRestore) {
+      pendingScrollRestore = false;
+      const targetScroll = savedScrollTop;
+      const listScrollEl = document.getElementById("item-list-scroll");
+      if (listScrollEl && targetScroll > 0) {
+        listScrollEl.scrollTop = targetScroll;
+        requestAnimationFrame(() => {
+          if (screen === "count" && mode === "list") {
+            listScrollEl.scrollTop = targetScroll;
+          }
+        });
+      }
+    }
   }
 
   function renderFlow(statusOverride) {
@@ -1537,27 +1745,35 @@
   });
 
   // ==================== PWA OFFLINE INSTALL & SERVICE WORKER ====================
-  window.addEventListener("beforeinstallprompt", (e) => {
-    e.preventDefault();
-    deferredInstallPrompt = e;
-    elBtnInstall.classList.remove("hidden");
-  });
+  function setInstallButtonsVisible(show) {
+    elBtnInstall.classList.toggle("hidden", !show);
+    if (elBtnHomeInstall) elBtnHomeInstall.classList.toggle("hidden", !show);
+  }
 
-  window.addEventListener("appinstalled", () => {
-    deferredInstallPrompt = null;
-    elBtnInstall.classList.add("hidden");
-    showToast("Installed for offline use");
-  });
-
-  elBtnInstall.addEventListener("click", async () => {
+  async function handleInstallClick() {
     if (!deferredInstallPrompt) return;
     deferredInstallPrompt.prompt();
     try {
       await deferredInstallPrompt.userChoice;
     } catch (_) {}
     deferredInstallPrompt = null;
-    elBtnInstall.classList.add("hidden");
+    setInstallButtonsVisible(false);
+  }
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    setInstallButtonsVisible(true);
   });
+
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    setInstallButtonsVisible(false);
+    showToast("Installed for offline use");
+  });
+
+  elBtnInstall.addEventListener("click", handleInstallClick);
+  if (elBtnHomeInstall) elBtnHomeInstall.addEventListener("click", handleInstallClick);
 
   if ("serviceWorker" in navigator) {
     const canSW = location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1";
@@ -1571,7 +1787,10 @@
   // Expose minimal test hook
   window.__countingApp = {
     getSession: () => session,
+    getScreen: () => screen,
     getMode: () => mode,
+    goHome,
+    resumeCounting,
     parseAndValidateImport,
     handleImportText,
     pasteFromMac,
@@ -1673,13 +1892,13 @@
   }
 
   function showOwlMessage(text, ms, target) {
-    const emptySpeech = document.getElementById("empty-owl-speech");
+    const homeSpeech = document.getElementById("home-owl-speech");
     const floatChip = document.getElementById("owl-speech-chip");
-    if (target === "empty" && emptySpeech && !elEmptyState.classList.contains("hidden")) {
-      emptySpeech.textContent = text;
-      emptySpeech.classList.add("show");
-      clearTimeout(owlEmptySpeechTimer);
-      owlEmptySpeechTimer = setTimeout(() => emptySpeech.classList.remove("show"), ms);
+    if (target === "home" && homeSpeech && !elHomeView.classList.contains("hidden")) {
+      homeSpeech.textContent = text;
+      homeSpeech.classList.add("show");
+      clearTimeout(owlHomeSpeechTimer);
+      owlHomeSpeechTimer = setTimeout(() => homeSpeech.classList.remove("show"), ms);
       return;
     }
     if (floatChip) {
@@ -1731,11 +1950,13 @@
 
   function initInteractiveOwls() {
     bindInteractiveOwl("btn-topbar-owl", "topbar-owl", "owl-heart-top", "float");
-    bindInteractiveOwl("btn-empty-owl", "empty-owl", "owl-heart-empty", "empty");
+    bindInteractiveOwl("btn-home-owl", "home-owl", "owl-heart-home", "home");
   }
 
   // Boot
   initInteractiveOwls();
   session = loadSession();
+  loadNavState();
+  screen = "home";
   render();
 })();
