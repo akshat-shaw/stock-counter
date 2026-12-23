@@ -174,9 +174,10 @@
     </main>
 
     <!-- Top Bar (Counting Mode) -->
-    <header id="list-topbar" class="topbar hidden">
-      <div class="brand-wrap">
-        <button id="btn-topbar-owl" class="owl-btn owl-btn-sm" type="button" aria-label="Say hello to the owl" title="Say hello to the owl">
+    <header id="list-topbar" class="topbar topbar-list hidden">
+      <div class="topbar-main-row">
+        <div class="brand-wrap">
+          <button id="btn-topbar-owl" class="owl-btn owl-btn-sm" type="button" aria-label="Say hello to the owl" title="Say hello to the owl">
           <svg id="topbar-owl" class="owl owl-icon" data-state="idle" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true">
             <defs>
               <symbol id="owl-heart-top" viewBox="0 0 10 10">
@@ -233,6 +234,19 @@
           <div class="brand-title">Stock Count</div>
           <div id="header-date" class="brand-sub">No file loaded</div>
         </div>
+        </div>
+        <div class="topbar-util">
+          <button id="btn-install" class="btn btn-compact hidden" type="button" title="Install app for offline use">Install</button>
+          <button id="btn-theme" class="btn btn-icon" type="button" aria-label="Toggle light or dark theme" title="Toggle theme">
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+            </svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+          </button>
+        </div>
       </div>
 
       <div class="topbar-actions">
@@ -242,14 +256,13 @@
             <path d="M3 10.5L12 3l9 7.5"/>
             <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>
           </svg>
-          <span>Home</span>
+          <span class="btn-label">Home</span>
         </button>
-        <button id="btn-install" class="btn btn-compact hidden" type="button" title="Install app for offline use">Install</button>
         <button id="btn-import" class="btn btn-compact" type="button" aria-label="Import count file" title="Import count file">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="17 8 12 3 7 8"/>
-            <line x1="12" y1="3" x2="12" y2="15"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
           </svg>
           <span class="btn-label">Import</span>
         </button>
@@ -260,15 +273,6 @@
             <line x1="12" y1="2" x2="12" y2="15"/>
           </svg>
           <span class="btn-label">Export</span>
-        </button>
-        <button id="btn-theme" class="btn btn-icon" type="button" aria-label="Toggle light or dark theme" title="Toggle theme">
-          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="4"/>
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
-          </svg>
-          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-          </svg>
         </button>
       </div>
     </header>

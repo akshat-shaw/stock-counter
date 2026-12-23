@@ -1589,3 +1589,188 @@ html[data-theme="dark"] .home-owl-halo {
     animation: none !important;
   }
 }
+
+/* ==================== STAGE 2: HEADER, GREETING & SAFE AREAS ==================== */
+.owl-speech-inline:empty {
+  display: none;
+}
+
+.topbar-home {
+  gap: 8px;
+  padding: calc(10px + var(--safe-top)) calc(14px + var(--safe-right)) 10px calc(14px + var(--safe-left));
+}
+.topbar-home .brand-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.topbar-home .topbar-actions {
+  flex: 0 0 auto;
+}
+.topbar-home #btn-home-install {
+  min-height: 44px;
+  padding: 0 11px;
+  font-size: 12.5px;
+}
+.topbar-home #btn-home-theme {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+}
+
+.topbar.topbar-list {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 8px;
+  padding: calc(8px + var(--safe-top)) calc(12px + var(--safe-right)) 8px calc(12px + var(--safe-left));
+}
+.topbar-main-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.topbar.topbar-list .brand-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 8px;
+}
+.topbar.topbar-list .brand-title,
+.topbar.topbar-list .brand-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar-util {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.topbar-util #btn-install {
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+.topbar-util #btn-theme {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+}
+.topbar.topbar-list .topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  flex: 0 0 auto;
+}
+.topbar.topbar-list .topbar-actions .btn {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  width: auto;
+  padding: 0 8px;
+  gap: 5px;
+  justify-content: center;
+  margin-right: 0;
+}
+.topbar.topbar-list .topbar-actions .btn-label {
+  display: inline !important;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (max-width: 360px) {
+  .topbar-home {
+    padding: calc(8px + var(--safe-top)) calc(12px + var(--safe-right)) 8px calc(12px + var(--safe-left));
+  }
+  .topbar-home .brand-title {
+    font-size: 14px;
+  }
+  .topbar.topbar-list .topbar-actions .btn {
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .topbar.topbar-list .topbar-actions .btn-label {
+    font-size: 12.5px;
+  }
+}
+
+/* Home greeting spacing: compact, balanced owl + greeting */
+.home-view {
+  padding: 12px calc(14px + var(--safe-right)) calc(22px + var(--safe-bottom)) calc(14px + var(--safe-left));
+  gap: 14px;
+}
+.home-hero {
+  gap: 12px;
+  padding: 2px 2px 2px;
+  align-items: center;
+}
+.home-owl-stage {
+  width: 66px;
+  height: 66px;
+}
+.home-owl-halo {
+  width: 52px;
+  height: 10px;
+}
+.home-greeting-body {
+  gap: 3px;
+}
+.home-greeting-title {
+  font-size: clamp(20px, 5.4vw, 23px);
+  line-height: 1.15;
+}
+.home-greeting-sub {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* Sticky list controls & Paste/Copy reachability + short screen comfort */
+.list-controls {
+  padding: 8px calc(12px + var(--safe-right)) 8px calc(12px + var(--safe-left));
+  gap: 7px;
+}
+.search-input {
+  height: 38px;
+  font-size: 15px;
+}
+.filter-pills {
+  gap: 5px;
+}
+.filter-pill {
+  padding: 6px 5px;
+  font-size: 12px;
+}
+.transfer-row .btn {
+  min-height: 44px;
+  font-size: 13.5px;
+}
+.item-list-scroll {
+  padding: 6px calc(32px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(10px + var(--safe-left));
+}
+.az-index {
+  right: calc(2px + var(--safe-right));
+  bottom: calc(4px + var(--safe-bottom));
+}
+
+/* Flow mode touch targets & iPhone safe areas */
+.flow-topbar .btn {
+  min-height: 44px;
+  padding: 0 8px;
+}
+.flow-stage {
+  padding: 10px calc(14px + var(--safe-right)) 8px calc(14px + var(--safe-left));
+}
+.keypad {
+  padding-left: calc(12px + var(--safe-left));
+  padding-right: calc(12px + var(--safe-right));
+  padding-bottom: calc(12px + var(--safe-bottom));
+}
+.toast {
+  bottom: calc(16px + var(--safe-bottom));
+}
