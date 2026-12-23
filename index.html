@@ -119,7 +119,7 @@
       </section>
 
       <div class="home-cards">
-        <!-- Resume Active Count Card (only visible when a count session is in progress) -->
+        <!-- Resume Active Closing Stock Count Card (only visible when Closing Stock count is loaded) -->
         <article id="home-resume-card" class="home-card hidden">
           <div>
             <div class="home-card-kicker">Count in progress · <span id="home-resume-date"></span></div>
@@ -138,12 +138,31 @@
           </div>
         </article>
 
+        <!-- Resume Active Quick Counter Cross-Check Card (separate slot so Closing Stock is never overwritten) -->
+        <article id="home-qc-resume-card" class="home-card hidden">
+          <div>
+            <div class="home-card-kicker is-qc">Cashier cross-check · <span id="home-qc-resume-date"></span></div>
+            <h2 class="home-card-title">Quick Counter Check</h2>
+            <div class="home-resume-meta">
+              <span id="home-qc-resume-stats" class="num">0 of 0 counted</span>
+              <span id="home-qc-resume-unsaved" class="unsaved-badge hidden">Not exported</span>
+            </div>
+            <div class="progress-bar-track home-progress-track" aria-hidden="true">
+              <div id="home-qc-resume-fill" class="progress-bar-fill"></div>
+            </div>
+            <div id="home-qc-resume-pos" class="home-card-status"></div>
+          </div>
+          <div class="home-card-actions">
+            <button id="btn-home-qc-resume" class="btn btn-primary home-primary-btn" type="button">Back to cashier cross-check</button>
+          </div>
+        </article>
+
         <!-- Start / Import Card -->
         <article id="home-import-card" class="home-card">
           <div>
-            <div class="home-card-kicker">Closing Stock sync</div>
+            <div class="home-card-kicker">Closing Stock &amp; Quick Counter sync</div>
             <h2 id="home-import-title" class="home-card-title">Start stock count</h2>
-            <p class="home-card-desc">Export today's list from Closing Stock on your Mac, then load the file or paste the copied text here.</p>
+            <p class="home-card-desc">Export a list from Closing Stock or Quick Counter on your Mac, then load the file or paste the copied text here.</p>
             <div id="home-import-error" class="empty-error hidden" role="alert"></div>
           </div>
           <div class="home-card-actions home-actions-pair">
@@ -434,6 +453,7 @@
       <textarea id="clipboard-textarea" class="clip-textarea" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="Paste text from Mac here…"></textarea>
       <div class="modal-actions">
         <button id="btn-clipboard-cancel" class="btn" type="button">Close</button>
+        <button id="btn-clipboard-read" class="btn hidden" type="button">Fill from clipboard</button>
         <button id="btn-clipboard-select" class="btn hidden" type="button">Select all</button>
         <button id="btn-clipboard-action" class="btn btn-primary" type="button">Import text</button>
       </div>

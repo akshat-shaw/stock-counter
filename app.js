@@ -2,13 +2,24 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "sls_phone_counting_v1";
-  const NAV_KEY = "sls_phone_counting_nav_v1";
+  const STORAGE_KEY_CLOSING = "sls_phone_counting_v1";
+  const NAV_KEY_CLOSING = "sls_phone_counting_nav_v1";
+  const STORAGE_KEY_QC = "sls_phone_qc_counting_v1";
+  const NAV_KEY_QC = "sls_phone_qc_counting_nav_v1";
   const THEME_KEY = "sls_counting_theme_v1";
 
   const Calc = window.CountingCalc;
 
-  let session = null; // { formatVersion, exportId, businessDate, exportedAt, items[], hasUnexportedChanges, lastExportedAt }
+  function storageKeyForKind(kind) {
+    return kind === "quick-counter" ? STORAGE_KEY_QC : STORAGE_KEY_CLOSING;
+  }
+
+  function navKeyForKind(kind) {
+    return kind === "quick-counter" ? NAV_KEY_QC : NAV_KEY_CLOSING;
+  }
+
+  let activeSlotKind = "closing"; // "closing" | "quick-counter"
+  let session = null; // { formatVersion, kind, hideExpectedStock, exportId, businessDate, exportedAt, items[], hasUnexportedChanges, lastExportedAt }
   let screen = "home"; // "home" | "count"
   let activeFilter = "all"; // "all" | "uncounted" | "counted"
   let searchQuery = "";
@@ -43,6 +54,13 @@
   const elHomeResumeFill = document.getElementById("home-resume-fill");
   const elHomeResumePos = document.getElementById("home-resume-pos");
   const elBtnHomeResume = document.getElementById("btn-home-resume");
+  const elHomeQcResumeCard = document.getElementById("home-qc-resume-card");
+  const elHomeQcResumeDate = document.getElementById("home-qc-resume-date");
+  const elHomeQcResumeStats = document.getElementById("home-qc-resume-stats");
+  const elHomeQcResumeUnsaved = document.getElementById("home-qc-resume-unsaved");
+  const elHomeQcResumeFill = document.getElementById("home-qc-resume-fill");
+  const elHomeQcResumePos = document.getElementById("home-qc-resume-pos");
+  const elBtnHomeQcResume = document.getElementById("btn-home-qc-resume");
   const elHomeImportTitle = document.getElementById("home-import-title");
   const elHomeError = document.getElementById("home-import-error");
   const elBtnHomeImport = document.getElementById("btn-home-import");
@@ -116,6 +134,7 @@
   const elClipboardError = document.getElementById("clipboard-error");
   const elClipboardTextarea = document.getElementById("clipboard-textarea");
   const elBtnClipboardCancel = document.getElementById("btn-clipboard-cancel");
+  const elBtnClipboardRead = document.getElementById("btn-clipboard-read");
   const elBtnClipboardSelect = document.getElementById("btn-clipboard-select");
   const elBtnClipboardAction = document.getElementById("btn-clipboard-action");
   let clipboardMode = "paste"; // "paste" | "copy"
@@ -220,11 +239,11 @@
   elBtnTheme.addEventListener("click", toggleTheme);
   if (elBtnHomeTheme) elBtnHomeTheme.addEventListener("click", toggleTheme);
 
-  // ---------- Persistence ----------
-  function saveSession() {
-    if (!session) return false;
+  // ---------- Persistence (Two independent slots: Closing Stock vs Quick Counter) ----------
+  function saveSessionForKind(kind, sess) {
+    if (!sess) return false;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+      localStorage.setItem(storageKeyForKind(kind), JSON.stringify(sess));
       clearStickyToast();
       return true;
     } catch (err) {
@@ -233,16 +252,27 @@
     }
   }
 
-  function loadSession() {
+  function saveSession() {
+    if (!session) return false;
+    const k = session.kind === "quick-counter" ? "quick-counter" : activeSlotKind;
+    return saveSessionForKind(k, session);
+  }
+
+  function loadSessionForKind(kind) {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(storageKeyForKind(kind));
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.items)) return null;
+      if (!parsed.kind) parsed.kind = kind;
       return parsed;
     } catch (_) {
       return null;
     }
+  }
+
+  function loadSession() {
+    return loadSessionForKind("closing");
   }
 
   // ---------- Import Validation ----------
@@ -270,14 +300,17 @@
       return { ok: false, error: "Count file is missing required fields (exportId, businessDate, or items)." };
     }
 
+    const kind = data.kind === "quick-counter" ? "quick-counter" : "closing";
+    const hideExpectedStock = kind === "quick-counter" || !!data.hideExpectedStock;
+
     const items = [];
     for (let i = 0; i < data.items.length; i++) {
       const it = data.items[i];
       if (!it || typeof it !== "object" || Array.isArray(it)) continue;
-      if (!it.rowId && !it.itemId && !String(it.name || "").trim()) continue;
+      if (!it.rowId && !it.itemId && !it.skuId && !String(it.name || "").trim()) continue;
       const baseEntries = Calc.normalizeEntries(Array.isArray(it.baseEntries) ? it.baseEntries : it.entries);
       const entries = Calc.normalizeEntries(Array.isArray(it.entries) ? it.entries : baseEntries);
-      const avail = (it.availableStock !== null && it.availableStock !== undefined && Number.isFinite(Number(it.availableStock)))
+      const avail = (!hideExpectedStock && it.availableStock !== null && it.availableStock !== undefined && Number.isFinite(Number(it.availableStock)))
         ? Number(it.availableStock)
         : null;
       const baseCount = (it.baseCount !== null && it.baseCount !== undefined && Number.isFinite(Number(it.baseCount)))
@@ -287,6 +320,7 @@
       items.push({
         rowId: String(it.rowId || ""),
         itemId: String(it.itemId || ""),
+        skuId: String(it.skuId || ""),
         serial: Number.isFinite(Number(it.serial)) ? Number(it.serial) : (i + 1),
         name: String(it.name || "").trim(),
         size: String(it.size || "").trim(),
@@ -309,6 +343,8 @@
       session: {
         format: "shop-ledger-count",
         formatVersion: 1,
+        kind,
+        hideExpectedStock,
         exportId: String(data.exportId),
         businessDate: String(data.businessDate),
         exportedAt: data.exportedAt || null,
@@ -332,6 +368,8 @@
   }
 
   function commitImportedSession(nextSession) {
+    const nextKind = nextSession.kind === "quick-counter" ? "quick-counter" : "closing";
+    activeSlotKind = nextKind;
     session = nextSession;
     screen = "count";
     mode = "list";
@@ -347,10 +385,18 @@
     elBtnSearchClear.classList.add("hidden");
     syncFilterPills();
     elHomeError.classList.add("hidden");
-    saveSession();
+    saveSessionForKind(nextKind, session);
     saveNavState();
     render();
-    showToast(`Loaded ${session.items.length} items for ${formatDisplayDate(session.businessDate)}`);
+    const kindLbl = nextKind === "quick-counter" ? " (Cashier Check)" : "";
+    showToast(`Loaded ${session.items.length} items${kindLbl} for ${formatDisplayDate(session.businessDate)}`);
+  }
+
+  function isSessionInProgress(sess) {
+    if (!sess || !Array.isArray(sess.items) || sess.items.length === 0) return false;
+    if (sess.hasUnexportedChanges) return true;
+    if (!sess.lastExportedAt && sess.items.some((it) => Calc.evaluateEntries(it.entries).counted)) return true;
+    return false;
   }
 
   function handleImportText(rawText, source) {
@@ -365,14 +411,15 @@
       return { ok: false, error: res.error, source: source || "text" };
     }
 
-    const needsWarn = !!(session && session.hasUnexportedChanges);
+    const targetKind = res.session.kind === "quick-counter" ? "quick-counter" : "closing";
+    const existingTarget = (session && activeSlotKind === targetKind) ? session : loadSessionForKind(targetKind);
+    const needsWarn = isSessionInProgress(existingTarget);
     if (needsWarn) {
       pendingImportSession = res.session;
-      const ch = countChangedItems(session);
-      const dateLabel = formatDisplayDate(session.businessDate);
-      elReplaceBody.textContent = ch > 0
-        ? `You have ${ch} counted item${ch === 1 ? "" : "s"} from ${dateLabel} that have not been exported yet. Importing the new list will replace them.`
-        : `Your current counts from ${dateLabel} have not been exported yet. Importing the new list will replace them.`;
+      const countedCnt = existingTarget.items.filter((it) => Calc.evaluateEntries(it.entries).counted).length;
+      const dateLabel = formatDisplayDate(existingTarget.businessDate);
+      const slotLabel = targetKind === "quick-counter" ? "Cashier Cross-Check" : "Stock Counting";
+      elReplaceBody.textContent = `A ${slotLabel} count for ${dateLabel} (${countedCnt} of ${existingTarget.items.length} counted) is already in progress and not exported yet. Keep current counts or replace them?`;
       elReplaceModal.classList.remove("hidden");
       return { ok: true, needsConfirm: true, source: source || "text" };
     }
@@ -414,22 +461,27 @@
       elClipboardTextarea.readOnly = true;
       elClipboardTextarea.value = String(o.text || "");
       elClipboardTextarea.placeholder = "";
+      if (elBtnClipboardRead) elBtnClipboardRead.classList.add("hidden");
       elBtnClipboardSelect.classList.remove("hidden");
       elBtnClipboardAction.textContent = "Try copy again";
     } else {
       elClipboardTitle.textContent = "Paste from Mac";
-      elClipboardBody.textContent = o.body || "Clipboard access was blocked. Paste the text copied from your Mac below, then tap Import text.";
+      elClipboardBody.textContent = o.body || "Paste the text copied from your Mac below, then tap Import text.";
       elClipboardTextarea.readOnly = false;
       elClipboardTextarea.value = String(o.text || "");
       elClipboardTextarea.placeholder = "Paste text from Mac here…";
+      if (elBtnClipboardRead) {
+        const hasClipApi = !!(navigator.clipboard && typeof navigator.clipboard.readText === "function");
+        elBtnClipboardRead.classList.toggle("hidden", !hasClipApi);
+      }
       elBtnClipboardSelect.classList.add("hidden");
       elBtnClipboardAction.textContent = "Import text";
     }
     elClipboardModal.classList.remove("hidden");
-    setTimeout(() => {
-      elClipboardTextarea.focus();
+    requestAnimationFrame(() => {
+      try { elClipboardTextarea.focus({ preventScroll: true }); } catch (_) { elClipboardTextarea.focus(); }
       if (clipboardMode === "copy") elClipboardTextarea.select();
-    }, 0);
+    });
   }
 
   function closeClipboardModal() {
@@ -439,29 +491,19 @@
   }
 
   async function pasteFromMac() {
-    let clipText = null;
-    let blocked = false;
+    openClipboardModal("paste");
     try {
-      if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
-        clipText = await navigator.clipboard.readText();
-      } else {
-        blocked = true;
+      if (navigator.clipboard && typeof navigator.clipboard.readText === "function" && navigator.permissions && typeof navigator.permissions.query === "function") {
+        const perm = await navigator.permissions.query({ name: "clipboard-read" });
+        if (perm && perm.state === "granted") {
+          const clipText = await navigator.clipboard.readText();
+          if (elClipboardTextarea && !elClipboardTextarea.value.trim() && String(clipText || "").trim()) {
+            elClipboardTextarea.value = String(clipText);
+          }
+        }
       }
-    } catch (_) {
-      blocked = true;
-    }
-    if (blocked) {
-      openClipboardModal("paste");
-      return { ok: false, method: "manual" };
-    }
-    if (!String(clipText || "").trim()) {
-      openClipboardModal("paste", {
-        body: "Clipboard is empty. Paste the text copied from your Mac below, then tap Import text."
-      });
-      return { ok: false, method: "empty" };
-    }
-    const res = handleImportText(clipText, "clipboard");
-    return Object.assign({ method: "clipboard" }, res);
+    } catch (_) {}
+    return { ok: true, method: "manual" };
   }
 
   function markSessionExported(payload) {
@@ -497,9 +539,27 @@
   elBtnHomeImport.addEventListener("click", triggerFilePicker);
   elBtnHomePaste.addEventListener("click", () => { pasteFromMac(); });
   elBtnListHome.addEventListener("click", () => { goHome(); });
-  elBtnHomeResume.addEventListener("click", () => { resumeCounting(); });
+  elBtnHomeResume.addEventListener("click", () => { resumeCounting("closing"); });
+  if (elBtnHomeQcResume) elBtnHomeQcResume.addEventListener("click", () => { resumeCounting("quick-counter"); });
   elBtnPasteMac.addEventListener("click", () => { pasteFromMac(); });
   elBtnCopyMac.addEventListener("click", () => { copyForMac(); });
+  if (elBtnClipboardRead) {
+    elBtnClipboardRead.addEventListener("click", async () => {
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+          const clipText = await navigator.clipboard.readText();
+          if (!String(clipText || "").trim()) {
+            setClipboardError("Clipboard is empty — paste manually into the box above.");
+            return;
+          }
+          elClipboardTextarea.value = String(clipText);
+          setClipboardError("");
+          return;
+        }
+      } catch (_) {}
+      setClipboardError("Browser blocked automatic clipboard read — paste directly into the box below.");
+    });
+  }
   elFileInput.addEventListener("change", (e) => {
     const file = e.target.files && e.target.files[0];
     if (file) handleImportFile(file);
@@ -581,8 +641,10 @@
   }
 
   function saveNavState() {
+    const k = session && session.kind === "quick-counter" ? "quick-counter" : activeSlotKind;
+    const key = navKeyForKind(k);
     if (!session) {
-      try { localStorage.removeItem(NAV_KEY); } catch (_) {}
+      try { localStorage.removeItem(key); } catch (_) {}
       return;
     }
     captureCurrentScrollTop();
@@ -598,42 +660,63 @@
       flowPos
     };
     try {
-      localStorage.setItem(NAV_KEY, JSON.stringify(payload));
+      localStorage.setItem(key, JSON.stringify(payload));
     } catch (_) {}
   }
 
-  function loadNavState() {
-    if (!session) return;
+  function readNavObjForKind(kind, sess) {
+    if (!sess) return null;
     try {
-      const raw = localStorage.getItem(NAV_KEY);
-      if (!raw) return;
+      const raw = localStorage.getItem(navKeyForKind(kind));
+      if (!raw) return null;
       const nav = JSON.parse(raw);
-      if (!nav || typeof nav !== "object") return;
-      if (nav.exportId !== (session.exportId || "") || nav.businessDate !== (session.businessDate || "")) {
-        return;
+      if (!nav || typeof nav !== "object") return null;
+      if (nav.exportId !== (sess.exportId || "") || nav.businessDate !== (sess.businessDate || "")) {
+        return null;
       }
-      if (nav.activeFilter === "all" || nav.activeFilter === "uncounted" || nav.activeFilter === "counted") {
-        activeFilter = nav.activeFilter;
-      }
-      searchQuery = typeof nav.searchQuery === "string" ? nav.searchQuery : "";
-      elSearchInput.value = searchQuery;
-      elBtnSearchClear.classList.toggle("hidden", !searchQuery);
-      selectedRowId = typeof nav.selectedRowId === "string" ? nav.selectedRowId : null;
-      savedScrollTop = typeof nav.listScrollTop === "number" && Number.isFinite(nav.listScrollTop) && nav.listScrollTop >= 0
-        ? nav.listScrollTop
-        : 0;
+      return nav;
+    } catch (_) {
+      return null;
+    }
+  }
 
-      if (nav.mode === "flow" && Array.isArray(nav.flowQueue) && nav.flowQueue.length > 0) {
-        const maxIdx = session.items.length;
-        const cleanQueue = nav.flowQueue.filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < maxIdx);
-        if (cleanQueue.length > 0) {
-          mode = "flow";
-          flowQueue = cleanQueue;
-          flowPos = Number.isInteger(nav.flowPos) ? Math.max(0, Math.min(nav.flowPos, cleanQueue.length - 1)) : 0;
-        }
-      }
+  function loadNavState(kindOpt) {
+    const kind = kindOpt || (session && session.kind === "quick-counter" ? "quick-counter" : activeSlotKind);
+    mode = "list";
+    activeFilter = "all";
+    searchQuery = "";
+    selectedRowId = null;
+    savedScrollTop = 0;
+    flowQueue = [];
+    flowPos = 0;
+    elSearchInput.value = "";
+    elBtnSearchClear.classList.add("hidden");
+    const nav = readNavObjForKind(kind, session);
+    if (!nav) {
       syncFilterPills();
-    } catch (_) {}
+      return;
+    }
+    if (nav.activeFilter === "all" || nav.activeFilter === "uncounted" || nav.activeFilter === "counted") {
+      activeFilter = nav.activeFilter;
+    }
+    searchQuery = typeof nav.searchQuery === "string" ? nav.searchQuery : "";
+    elSearchInput.value = searchQuery;
+    elBtnSearchClear.classList.toggle("hidden", !searchQuery);
+    selectedRowId = typeof nav.selectedRowId === "string" ? nav.selectedRowId : null;
+    savedScrollTop = typeof nav.listScrollTop === "number" && Number.isFinite(nav.listScrollTop) && nav.listScrollTop >= 0
+      ? nav.listScrollTop
+      : 0;
+
+    if (nav.mode === "flow" && Array.isArray(nav.flowQueue) && nav.flowQueue.length > 0 && session) {
+      const maxIdx = session.items.length;
+      const cleanQueue = nav.flowQueue.filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < maxIdx);
+      if (cleanQueue.length > 0) {
+        mode = "flow";
+        flowQueue = cleanQueue;
+        flowPos = Number.isInteger(nav.flowPos) ? Math.max(0, Math.min(nav.flowPos, cleanQueue.length - 1)) : 0;
+      }
+    }
+    syncFilterPills();
   }
 
   function goHome() {
@@ -644,7 +727,16 @@
     render();
   }
 
-  function resumeCounting() {
+  function resumeCounting(kindOpt) {
+    const targetKind = kindOpt || activeSlotKind || "closing";
+    if (!session || activeSlotKind !== targetKind) {
+      const loaded = loadSessionForKind(targetKind);
+      if (!loaded || !Array.isArray(loaded.items) || loaded.items.length === 0) return;
+      activeSlotKind = targetKind;
+      session = loaded;
+      flowUndoStack = [];
+      loadNavState(targetKind);
+    }
     if (!session || !Array.isArray(session.items) || session.items.length === 0) return;
     screen = "count";
     pendingScrollRestore = true;
@@ -653,45 +745,59 @@
     saveNavState();
   }
 
-  function renderHome() {
-    elHomeGreetingTitle.textContent = getGreetingTitle();
-    const hasSession = Boolean(session && Array.isArray(session.items) && session.items.length > 0);
-    elHomeResumeCard.classList.toggle("hidden", !hasSession);
-    elHomeImportTitle.textContent = hasSession ? "Load a different file" : "Start stock count";
-    if (!hasSession) return;
+  function populateResumeCard(kind, cardEl, dateEl, statsEl, unsavedEl, fillEl, posEl) {
+    if (!cardEl) return false;
+    const sess = (session && activeSlotKind === kind) ? session : loadSessionForKind(kind);
+    const hasSess = Boolean(sess && Array.isArray(sess.items) && sess.items.length > 0);
+    cardEl.classList.toggle("hidden", !hasSess);
+    if (!hasSess) return false;
 
-    const total = session.items.length;
+    const total = sess.items.length;
     let counted = 0;
     for (let i = 0; i < total; i++) {
-      if (Calc.evaluateEntries(session.items[i].entries).counted) counted += 1;
+      if (Calc.evaluateEntries(sess.items[i].entries).counted) counted += 1;
     }
     const pct = total > 0 ? Math.round((counted / total) * 100) : 0;
-    elHomeResumeDate.textContent = formatDisplayDate(session.businessDate);
-    elHomeResumeStats.textContent = `${counted} of ${total} counted`;
-    elHomeResumeUnsaved.classList.toggle("hidden", !session.hasUnexportedChanges);
-    elHomeResumeFill.style.width = `${pct}%`;
+    dateEl.textContent = formatDisplayDate(sess.businessDate);
+    statsEl.textContent = `${counted} of ${total} counted`;
+    unsavedEl.classList.toggle("hidden", !sess.hasUnexportedChanges);
+    fillEl.style.width = `${pct}%`;
 
-    if (mode === "flow" && flowQueue.length > 0) {
-      const idx = flowQueue[Math.max(0, Math.min(flowPos, flowQueue.length - 1))];
-      const curItem = session.items[idx];
+    const nav = (session && activeSlotKind === kind)
+      ? { mode, flowQueue, flowPos, activeFilter, searchQuery, selectedRowId, listScrollTop: savedScrollTop }
+      : readNavObjForKind(kind, sess);
+
+    if (nav && nav.mode === "flow" && Array.isArray(nav.flowQueue) && nav.flowQueue.length > 0) {
+      const fp = Number.isInteger(nav.flowPos) ? nav.flowPos : 0;
+      const idx = nav.flowQueue[Math.max(0, Math.min(fp, nav.flowQueue.length - 1))];
+      const curItem = sess.items[idx];
       if (curItem) {
-        elHomeResumePos.textContent = `Flow mode · #${curItem.serial} ${curItem.name} (${flowPos + 1} of ${flowQueue.length})`;
-        return;
+        posEl.textContent = `Flow mode · #${curItem.serial} ${curItem.name} (${fp + 1} of ${nav.flowQueue.length})`;
+        return true;
       }
     }
 
     const posBits = [];
-    if (activeFilter === "uncounted") posBits.push("Filter: Not counted");
-    else if (activeFilter === "counted") posBits.push("Filter: Counted");
+    const af = nav ? nav.activeFilter : "all";
+    if (af === "uncounted") posBits.push("Filter: Not counted");
+    else if (af === "counted") posBits.push("Filter: Counted");
     else posBits.push("All items");
-    if (searchQuery) posBits.push(`Search: "${searchQuery}"`);
-    if (selectedRowId) {
-      const sel = session.items.find((it) => it.rowId === selectedRowId);
+    if (nav && nav.searchQuery) posBits.push(`Search: "${nav.searchQuery}"`);
+    if (nav && nav.selectedRowId) {
+      const sel = sess.items.find((it) => it.rowId === nav.selectedRowId);
       if (sel) posBits.push(`#${sel.serial} ${sel.name}`);
-    } else if (savedScrollTop > 20) {
+    } else if (nav && Number(nav.listScrollTop) > 20) {
       posBits.push("Saved list position");
     }
-    elHomeResumePos.textContent = posBits.join(" · ");
+    posEl.textContent = posBits.join(" · ");
+    return true;
+  }
+
+  function renderHome() {
+    elHomeGreetingTitle.textContent = getGreetingTitle();
+    const hasClosing = populateResumeCard("closing", elHomeResumeCard, elHomeResumeDate, elHomeResumeStats, elHomeResumeUnsaved, elHomeResumeFill, elHomeResumePos);
+    const hasQc = populateResumeCard("quick-counter", elHomeQcResumeCard, elHomeQcResumeDate, elHomeQcResumeStats, elHomeQcResumeUnsaved, elHomeQcResumeFill, elHomeQcResumePos);
+    elHomeImportTitle.textContent = (hasClosing || hasQc) ? "Load a different file" : "Start stock count";
   }
 
   const elScrollPersistTarget = document.getElementById("item-list-scroll");
@@ -802,7 +908,7 @@
           error: ""
         };
       }
-      const over = item.availableStock !== null && existingEval.ok && existingEval.total > item.availableStock + 1e-9;
+      const over = !(session && (session.hideExpectedStock || session.kind === "quick-counter")) && item.availableStock !== null && existingEval.ok && existingEval.total > item.availableStock + 1e-9;
       return {
         kind: "existing",
         exprDisplay: existingEval.expr ? prettifyExpr(existingEval.expr) : "",
@@ -831,7 +937,7 @@
     if (flowEditMode === "append") {
       const baseExpr = existing.join("+");
       if (!draftTrim) {
-        const over = item.availableStock !== null && existingEval.ok && existingEval.total > item.availableStock + 1e-9;
+        const over = !(session && (session.hideExpectedStock || session.kind === "quick-counter")) && item.availableStock !== null && existingEval.ok && existingEval.total > item.availableStock + 1e-9;
         return {
           kind: "append-waiting",
           exprDisplay: `${prettifyExpr(baseExpr)} +`,
@@ -867,7 +973,7 @@
           error: "Whole numbers ≥ 0 only"
         };
       }
-      const over = item.availableStock !== null && ev.total > item.availableStock + 1e-9;
+      const over = !(session && (session.hideExpectedStock || session.kind === "quick-counter")) && item.availableStock !== null && ev.total > item.availableStock + 1e-9;
       return {
         kind: "valid",
         exprDisplay: `${prettifyExpr(baseExpr)} + ${prettifyExpr(draftTrim)}`,
@@ -915,7 +1021,7 @@
         error: "Whole numbers ≥ 0 only"
       };
     }
-    const over = item.availableStock !== null && ev.total > item.availableStock + 1e-9;
+    const over = !(session && (session.hideExpectedStock || session.kind === "quick-counter")) && item.availableStock !== null && ev.total > item.availableStock + 1e-9;
     return {
       kind: "valid",
       exprDisplay: prettifyExpr(draftTrim),
@@ -1229,7 +1335,8 @@
 
     elListTopbar.classList.remove("hidden");
     elBtnExport.classList.remove("hidden");
-    elHeaderDate.textContent = formatDisplayDate(session.businessDate);
+    const dateTxt = formatDisplayDate(session.businessDate);
+    elHeaderDate.textContent = session.kind === "quick-counter" ? `${dateTxt} · Check` : dateTxt;
     elFlowView.classList.add("hidden");
     elListView.classList.remove("hidden");
     renderList();
@@ -1271,7 +1378,8 @@
       elFlowSize.classList.add("hidden");
     }
 
-    if (item.availableStock !== null) {
+    const showAvail = !(session.hideExpectedStock || session.kind === "quick-counter") && item.availableStock !== null;
+    if (showAvail) {
       elFlowAvail.textContent = `Avail ${fmtQty(item.availableStock)}`;
       elFlowAvail.classList.remove("hidden");
     } else {
@@ -1423,7 +1531,7 @@
         szEl.textContent = item.size;
         subEl.appendChild(szEl);
       }
-      if (item.availableStock !== null) {
+      if (!(session.hideExpectedStock || session.kind === "quick-counter") && item.availableStock !== null) {
         const avEl = document.createElement("span");
         avEl.className = "avail-tag num";
         avEl.textContent = `Avail ${fmtQty(item.availableStock)}`;
@@ -1448,7 +1556,7 @@
       } else {
         valEl.textContent = fmtQty(ev.total);
         if (ev.total === 0) valEl.classList.add("is-zero");
-        if (item.availableStock !== null && ev.total > item.availableStock + 1e-9) {
+        if (!(session.hideExpectedStock || session.kind === "quick-counter") && item.availableStock !== null && ev.total > item.availableStock + 1e-9) {
           valEl.classList.add("is-over");
         }
       }
@@ -1629,9 +1737,12 @@
   function buildExportPayload() {
     if (!session) return null;
     const nowIso = new Date().toISOString();
+    const isQc = session.kind === "quick-counter" || !!session.hideExpectedStock;
     return {
       format: "shop-ledger-count",
       formatVersion: 1,
+      kind: isQc ? "quick-counter" : "closing",
+      hideExpectedStock: isQc,
       exportId: session.exportId,
       businessDate: session.businessDate,
       exportedAt: session.exportedAt || null,
@@ -1639,11 +1750,12 @@
       items: session.items.map((it) => ({
         rowId: it.rowId,
         itemId: it.itemId,
+        skuId: it.skuId || "",
         serial: it.serial,
         name: it.name,
         size: it.size,
         sizeMl: it.sizeMl,
-        availableStock: it.availableStock,
+        availableStock: isQc ? null : it.availableStock,
         baseCount: it.baseCount,
         baseEntries: Calc.normalizeEntries(it.baseEntries),
         entries: Calc.normalizeEntries(it.entries)
@@ -1787,6 +1899,8 @@
   // Expose minimal test hook
   window.__countingApp = {
     getSession: () => session,
+    getKind: () => activeSlotKind,
+    getSessionForKind: loadSessionForKind,
     getScreen: () => screen,
     getMode: () => mode,
     goHome,
@@ -1955,8 +2069,9 @@
 
   // Boot
   initInteractiveOwls();
-  session = loadSession();
-  loadNavState();
+  session = loadSessionForKind("closing") || loadSessionForKind("quick-counter");
+  activeSlotKind = (session && session.kind === "quick-counter") ? "quick-counter" : "closing";
+  loadNavState(activeSlotKind);
   screen = "home";
   render();
 })();

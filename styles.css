@@ -1326,6 +1326,7 @@ html[data-theme="dark"] .home-owl-halo {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  flex-wrap: wrap;
   margin-top: 4px;
 }
 
