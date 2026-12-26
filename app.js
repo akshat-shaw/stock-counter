@@ -108,6 +108,7 @@
   const elFlowProgressFill = document.getElementById("flow-progress-fill");
   const elFlowSerial = document.getElementById("flow-serial");
   const elFlowSize = document.getElementById("flow-size");
+  const elFlowMrp = document.getElementById("flow-mrp");
   const elFlowAvail = document.getElementById("flow-avail");
   const elFlowName = document.getElementById("flow-name");
   const elFlowEarlier = document.getElementById("flow-earlier");
@@ -317,6 +318,10 @@
         ? Number(it.baseCount)
         : (baseEntries.length > 0 ? Calc.evaluateEntries(baseEntries).total : null);
 
+      const mrp = (it.mrp !== null && it.mrp !== undefined && it.mrp !== "" && Number.isFinite(Number(it.mrp)) && Number(it.mrp) > 0)
+        ? Number(it.mrp)
+        : null;
+
       items.push({
         rowId: String(it.rowId || ""),
         itemId: String(it.itemId || ""),
@@ -325,6 +330,7 @@
         name: String(it.name || "").trim(),
         size: String(it.size || "").trim(),
         sizeMl: (it.sizeMl !== null && it.sizeMl !== undefined && Number.isFinite(Number(it.sizeMl))) ? Number(it.sizeMl) : null,
+        mrp,
         availableStock: avail,
         baseCount,
         baseEntries,
@@ -1378,6 +1384,17 @@
       elFlowSize.classList.add("hidden");
     }
 
+    const flowMrpVal = (item.mrp !== null && item.mrp !== undefined && Number.isFinite(Number(item.mrp)) && Number(item.mrp) > 0) ? Number(item.mrp) : null;
+    if (elFlowMrp) {
+      if (flowMrpVal !== null) {
+        elFlowMrp.textContent = `₹${fmtQty(flowMrpVal)}`;
+        elFlowMrp.classList.remove("hidden");
+      } else {
+        elFlowMrp.textContent = "";
+        elFlowMrp.classList.add("hidden");
+      }
+    }
+
     const showAvail = !(session.hideExpectedStock || session.kind === "quick-counter") && item.availableStock !== null;
     if (showAvail) {
       elFlowAvail.textContent = `Avail ${fmtQty(item.availableStock)}`;
@@ -1488,7 +1505,9 @@
       if (activeFilter === "counted" && !entry.ev.counted) continue;
       if (activeFilter === "uncounted" && entry.ev.counted) continue;
       if (searchQuery) {
-        const hay = `${entry.item.serial} ${entry.item.name} ${entry.item.size}`.toLowerCase();
+        const mrpNum = (entry.item.mrp !== null && entry.item.mrp !== undefined && Number.isFinite(Number(entry.item.mrp)) && Number(entry.item.mrp) > 0) ? Number(entry.item.mrp) : null;
+        const mrpSearch = mrpNum !== null ? `${mrpNum} ₹${mrpNum}` : "";
+        const hay = `${entry.item.serial} ${entry.item.name} ${entry.item.size} ${mrpSearch}`.toLowerCase();
         if (!hay.includes(searchQuery)) continue;
       }
       visibleIndices.push(entry.idx);
@@ -1530,6 +1549,13 @@
         szEl.className = "size-tag num";
         szEl.textContent = item.size;
         subEl.appendChild(szEl);
+      }
+      const listMrpVal = (item.mrp !== null && item.mrp !== undefined && Number.isFinite(Number(item.mrp)) && Number(item.mrp) > 0) ? Number(item.mrp) : null;
+      if (listMrpVal !== null) {
+        const mrpEl = document.createElement("span");
+        mrpEl.className = "size-tag num";
+        mrpEl.textContent = `₹${fmtQty(listMrpVal)}`;
+        subEl.appendChild(mrpEl);
       }
       if (!(session.hideExpectedStock || session.kind === "quick-counter") && item.availableStock !== null) {
         const avEl = document.createElement("span");
@@ -1755,6 +1781,7 @@
         name: it.name,
         size: it.size,
         sizeMl: it.sizeMl,
+        ...(it.mrp !== null && it.mrp !== undefined && Number.isFinite(Number(it.mrp)) && Number(it.mrp) > 0 ? { mrp: Number(it.mrp) } : {}),
         availableStock: isQc ? null : it.availableStock,
         baseCount: it.baseCount,
         baseEntries: Calc.normalizeEntries(it.baseEntries),
