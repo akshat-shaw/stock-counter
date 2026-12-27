@@ -1,5 +1,5 @@
 /* Shop Ledger Suite — Phone Counting App Offline Service Worker */
-const CACHE_NAME = "sls-counting-app-v14";
+const CACHE_NAME = "sls-counting-app-v16";
 const APP_ASSETS = [
   "./",
   "./index.html",
