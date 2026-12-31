@@ -52,6 +52,15 @@
 
     <!-- Home Screen (shown on start & when Home is tapped) -->
     <main id="home-view" class="home-view" aria-label="Stock Count Home">
+      <div class="home-shop-bar">
+        <svg class="shop-store-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 9l1-5h16l1 5"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/>
+        </svg>
+        <span class="home-shop-lbl">Shop:</span>
+        <span id="home-shop-name" class="home-shop-name">SHAW F.L. OFF SHOP</span>
+        <select id="home-shop-select" class="home-shop-select hidden" aria-label="Switch active phone shop"></select>
+      </div>
+
       <section class="home-hero">
         <div class="home-owl-stage">
           <div class="home-owl-halo" aria-hidden="true"></div>
@@ -178,12 +187,22 @@
       <div class="topbar-main-row">
         <div class="brand-wrap">
           <div class="brand-meta">
-            <div class="brand-title">Stock Count</div>
-            <div id="header-date" class="brand-sub">No file loaded</div>
+            <div id="list-shop-badge" class="list-shop-quiet">
+              <svg class="shop-store-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 9l1-5h16l1 5"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/>
+              </svg>
+              <span id="list-shop-name" class="shop-chip-name">SHAW F.L. OFF SHOP</span>
+            </div>
+            <div class="brand-collapse-title">
+              <div class="brand-title-line">
+                <div class="brand-title">Stock Count</div>
+                <span class="brand-sep" aria-hidden="true">·</span>
+                <div id="header-date" class="brand-sub">No file loaded</div>
+              </div>
+            </div>
           </div>
         </div>
         <div class="topbar-util">
-          <button id="btn-install" class="btn btn-compact hidden" type="button" title="Install app for offline use">Install</button>
           <button id="btn-theme" class="btn btn-icon" type="button" aria-label="Toggle light or dark theme" title="Toggle theme">
             <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="4"/>
@@ -289,6 +308,12 @@
         </button>
 
         <div class="flow-progress-wrap">
+          <div class="flow-shop-row">
+            <svg class="shop-store-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 9l1-5h16l1 5"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/>
+            </svg>
+            <span id="flow-shop-label" class="flow-shop-label">SHAW F.L. OFF SHOP</span>
+          </div>
           <div id="flow-progress-line" class="flow-progress-line num">0 / 0 counted</div>
           <div class="flow-progress-track" aria-hidden="true">
             <div id="flow-progress-fill" class="flow-progress-fill"></div>
@@ -317,7 +342,7 @@
           <div class="flow-meta-row">
             <span id="flow-serial" class="flow-serial-badge num">#1</span>
             <span id="flow-size" class="size-tag num hidden"></span>
-            <span id="flow-mrp" class="size-tag num hidden"></span>
+            <span id="flow-mrp" class="mrp-plain num hidden"></span>
             <span id="flow-avail" class="avail-tag num hidden"></span>
           </div>
           <h2 id="flow-name" class="flow-item-name">Item Name</h2>

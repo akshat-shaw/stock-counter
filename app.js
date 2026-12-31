@@ -2,6 +2,10 @@
 (function () {
   "use strict";
 
+  const DEFAULT_FIRST_SHOP_ID = "shop_1";
+  const DEFAULT_FIRST_SHOP_NAME = "SHAW F.L. OFF SHOP";
+  const PHONE_SHOPS_KEY = "sls_phone_shops_v1";
+
   const STORAGE_KEY_CLOSING = "sls_phone_counting_v1";
   const NAV_KEY_CLOSING = "sls_phone_counting_nav_v1";
   const STORAGE_KEY_QC = "sls_phone_qc_counting_v1";
@@ -10,16 +14,100 @@
 
   const Calc = window.CountingCalc;
 
-  function storageKeyForKind(kind) {
-    return kind === "quick-counter" ? STORAGE_KEY_QC : STORAGE_KEY_CLOSING;
+  function loadShopRegistry() {
+    let shops = [{ id: DEFAULT_FIRST_SHOP_ID, name: DEFAULT_FIRST_SHOP_NAME }];
+    let activeShopId = DEFAULT_FIRST_SHOP_ID;
+    try {
+      const raw = localStorage.getItem(PHONE_SHOPS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.shops)) {
+          const seen = new Set();
+          const cleaned = [];
+          for (const entry of parsed.shops) {
+            if (!entry || typeof entry !== "object") continue;
+            const id = String(entry.id || "").trim();
+            if (!id || seen.has(id)) continue;
+            seen.add(id);
+            const fallback = id === DEFAULT_FIRST_SHOP_ID ? DEFAULT_FIRST_SHOP_NAME : id;
+            const name = String(entry.name || fallback).trim() || fallback;
+            cleaned.push({ id, name });
+          }
+          if (!seen.has(DEFAULT_FIRST_SHOP_ID)) {
+            cleaned.unshift({ id: DEFAULT_FIRST_SHOP_ID, name: DEFAULT_FIRST_SHOP_NAME });
+          }
+          shops = cleaned;
+        }
+        if (typeof parsed.activeShopId === "string" && parsed.activeShopId.trim()) {
+          const candidate = parsed.activeShopId.trim();
+          if (shops.some((s) => s.id === candidate)) {
+            activeShopId = candidate;
+          }
+        }
+      }
+    } catch (_) {}
+    return { activeShopId, shops };
   }
 
-  function navKeyForKind(kind) {
-    return kind === "quick-counter" ? NAV_KEY_QC : NAV_KEY_CLOSING;
+  function saveShopRegistry(reg) {
+    try {
+      localStorage.setItem(PHONE_SHOPS_KEY, JSON.stringify({
+        activeShopId: reg.activeShopId || DEFAULT_FIRST_SHOP_ID,
+        shops: Array.isArray(reg.shops) ? reg.shops : [{ id: DEFAULT_FIRST_SHOP_ID, name: DEFAULT_FIRST_SHOP_NAME }]
+      }));
+    } catch (_) {}
+  }
+
+  let activePhoneShopId = loadShopRegistry().activeShopId;
+
+  function getShopName(shopId) {
+    const sid = shopId || DEFAULT_FIRST_SHOP_ID;
+    const reg = loadShopRegistry();
+    const found = reg.shops.find((s) => s.id === sid);
+    if (found && found.name) return found.name;
+    return sid === DEFAULT_FIRST_SHOP_ID ? DEFAULT_FIRST_SHOP_NAME : sid;
+  }
+
+  function shopExistsInRegistry(shopId) {
+    if (!shopId) return false;
+    return loadShopRegistry().shops.some((s) => s.id === shopId);
+  }
+
+  function ensurePhoneShop(shopId, shopName) {
+    const sid = String(shopId || DEFAULT_FIRST_SHOP_ID).trim() || DEFAULT_FIRST_SHOP_ID;
+    const cleanName = String(shopName || "").trim();
+    const reg = loadShopRegistry();
+    const existing = reg.shops.find((s) => s.id === sid);
+    if (existing) {
+      if (cleanName && existing.name !== cleanName) {
+        existing.name = cleanName;
+        saveShopRegistry(reg);
+      }
+      return existing;
+    }
+    const created = {
+      id: sid,
+      name: cleanName || (sid === DEFAULT_FIRST_SHOP_ID ? DEFAULT_FIRST_SHOP_NAME : sid)
+    };
+    reg.shops.push(created);
+    saveShopRegistry(reg);
+    return created;
+  }
+
+  function storageKeyForKind(kind, shopIdOpt) {
+    const base = kind === "quick-counter" ? STORAGE_KEY_QC : STORAGE_KEY_CLOSING;
+    const sid = shopIdOpt || activePhoneShopId || DEFAULT_FIRST_SHOP_ID;
+    return sid === DEFAULT_FIRST_SHOP_ID ? base : `${sid}::${base}`;
+  }
+
+  function navKeyForKind(kind, shopIdOpt) {
+    const base = kind === "quick-counter" ? NAV_KEY_QC : NAV_KEY_CLOSING;
+    const sid = shopIdOpt || activePhoneShopId || DEFAULT_FIRST_SHOP_ID;
+    return sid === DEFAULT_FIRST_SHOP_ID ? base : `${sid}::${base}`;
   }
 
   let activeSlotKind = "closing"; // "closing" | "quick-counter"
-  let session = null; // { formatVersion, kind, hideExpectedStock, exportId, businessDate, exportedAt, items[], hasUnexportedChanges, lastExportedAt }
+  let session = null; // { formatVersion, kind, shopId, shopName, hideExpectedStock, exportId, businessDate, exportedAt, items[], hasUnexportedChanges, lastExportedAt }
   let screen = "home"; // "home" | "count"
   let activeFilter = "all"; // "all" | "uncounted" | "counted"
   let searchQuery = "";
@@ -47,6 +135,8 @@
   const elBtnHomeTheme = document.getElementById("btn-home-theme");
   const elHomeView = document.getElementById("home-view");
   const elHomeGreetingTitle = document.getElementById("home-greeting-title");
+  const elHomeShopName = document.getElementById("home-shop-name");
+  const elHomeShopSelect = document.getElementById("home-shop-select");
   const elHomeResumeCard = document.getElementById("home-resume-card");
   const elHomeResumeDate = document.getElementById("home-resume-date");
   const elHomeResumeStats = document.getElementById("home-resume-stats");
@@ -69,6 +159,8 @@
   // DOM refs — List & Counting Topbar
   const elListTopbar = document.getElementById("list-topbar");
   const elBtnListHome = document.getElementById("btn-list-home");
+  const elListShopBadge = document.getElementById("list-shop-badge");
+  const elListShopName = document.getElementById("list-shop-name");
   const elHeaderDate = document.getElementById("header-date");
   const elListView = document.getElementById("list-view");
   const elFileInput = document.getElementById("file-import-input");
@@ -95,13 +187,21 @@
 
   const AZ_KEYS = ["#"].concat(Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i)));
   let azTargetByKey = Object.create(null);
+  let azActiveKeys = [];
+  let azLetterMetrics = [];
   let azBubbleTimer = null;
   let azActiveKey = null;
   let azDragging = false;
+  let azDragMode = null; // "touch" | "pointer" | null
+  let azLastClientY = null;
+  let azWaveRaf = 0;
+  let listTopbarCollapsed = false;
+  let topbarCollapseLockUntil = 0;
 
   // DOM refs — Flow Mode
   const elFlowView = document.getElementById("flow-view");
   const elBtnFlowBack = document.getElementById("btn-flow-back");
+  const elFlowShopLabel = document.getElementById("flow-shop-label");
   const elBtnFlowPrev = document.getElementById("btn-flow-prev");
   const elBtnFlowUndo = document.getElementById("btn-flow-undo");
   const elFlowProgressLine = document.getElementById("flow-progress-line");
@@ -240,11 +340,12 @@
   elBtnTheme.addEventListener("click", toggleTheme);
   if (elBtnHomeTheme) elBtnHomeTheme.addEventListener("click", toggleTheme);
 
-  // ---------- Persistence (Two independent slots: Closing Stock vs Quick Counter) ----------
-  function saveSessionForKind(kind, sess) {
+  // ---------- Persistence (Two independent slots per shop: Closing Stock vs Quick Counter) ----------
+  function saveSessionForKind(kind, sess, shopIdOpt) {
     if (!sess) return false;
+    const sid = shopIdOpt || sess.shopId || activePhoneShopId || DEFAULT_FIRST_SHOP_ID;
     try {
-      localStorage.setItem(storageKeyForKind(kind), JSON.stringify(sess));
+      localStorage.setItem(storageKeyForKind(kind, sid), JSON.stringify(sess));
       clearStickyToast();
       return true;
     } catch (err) {
@@ -256,16 +357,19 @@
   function saveSession() {
     if (!session) return false;
     const k = session.kind === "quick-counter" ? "quick-counter" : activeSlotKind;
-    return saveSessionForKind(k, session);
+    return saveSessionForKind(k, session, session.shopId || activePhoneShopId);
   }
 
-  function loadSessionForKind(kind) {
+  function loadSessionForKind(kind, shopIdOpt) {
+    const sid = shopIdOpt || activePhoneShopId || DEFAULT_FIRST_SHOP_ID;
     try {
-      const raw = localStorage.getItem(storageKeyForKind(kind));
+      const raw = localStorage.getItem(storageKeyForKind(kind, sid));
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.items)) return null;
       if (!parsed.kind) parsed.kind = kind;
+      if (!parsed.shopId) parsed.shopId = sid;
+      if (!parsed.shopName) parsed.shopName = getShopName(parsed.shopId);
       return parsed;
     } catch (_) {
       return null;
@@ -303,6 +407,22 @@
 
     const kind = data.kind === "quick-counter" ? "quick-counter" : "closing";
     const hideExpectedStock = kind === "quick-counter" || !!data.hideExpectedStock;
+    const rawShopId = typeof data.shopId === "string" ? data.shopId.trim() : "";
+    const rawShopName = typeof data.shopName === "string" ? data.shopName.trim() : "";
+    let hasExplicitShop = false;
+    let resolvedShopId = DEFAULT_FIRST_SHOP_ID;
+    let resolvedShopName = getShopName(DEFAULT_FIRST_SHOP_ID);
+    if (rawShopId) {
+      hasExplicitShop = true;
+      resolvedShopId = rawShopId;
+      resolvedShopName = rawShopName || getShopName(rawShopId);
+    } else if (rawShopName) {
+      hasExplicitShop = true;
+      const reg = loadShopRegistry();
+      const matched = reg.shops.find((s) => s.name.toLowerCase() === rawShopName.toLowerCase());
+      resolvedShopId = matched ? matched.id : DEFAULT_FIRST_SHOP_ID;
+      resolvedShopName = matched ? matched.name : rawShopName;
+    }
 
     const items = [];
     for (let i = 0; i < data.items.length; i++) {
@@ -346,10 +466,14 @@
 
     return {
       ok: true,
+      hasExplicitShop,
       session: {
         format: "shop-ledger-count",
         formatVersion: 1,
         kind,
+        shopId: resolvedShopId,
+        shopName: resolvedShopName,
+        hasExplicitShop,
         hideExpectedStock,
         exportId: String(data.exportId),
         businessDate: String(data.businessDate),
@@ -374,9 +498,22 @@
   }
 
   function commitImportedSession(nextSession) {
+    const targetShopId = nextSession.shopId || activePhoneShopId || DEFAULT_FIRST_SHOP_ID;
+    const targetShopName = nextSession.shopName || getShopName(targetShopId);
+    ensurePhoneShop(targetShopId, targetShopName);
+    if (activePhoneShopId !== targetShopId) {
+      activePhoneShopId = targetShopId;
+      const reg = loadShopRegistry();
+      reg.activeShopId = targetShopId;
+      saveShopRegistry(reg);
+    }
     const nextKind = nextSession.kind === "quick-counter" ? "quick-counter" : "closing";
     activeSlotKind = nextKind;
-    session = nextSession;
+    session = Object.assign({}, nextSession, {
+      shopId: targetShopId,
+      shopName: getShopName(targetShopId)
+    });
+    delete session.hasExplicitShop;
     screen = "count";
     mode = "list";
     activeFilter = "all";
@@ -387,15 +524,16 @@
     flowQueue = [];
     flowPos = 0;
     flowUndoStack = [];
+    setListTopbarCollapsed(false);
     elSearchInput.value = "";
     elBtnSearchClear.classList.add("hidden");
     syncFilterPills();
     elHomeError.classList.add("hidden");
-    saveSessionForKind(nextKind, session);
+    saveSessionForKind(nextKind, session, targetShopId);
     saveNavState();
     render();
     const kindLbl = nextKind === "quick-counter" ? " (Cashier Check)" : "";
-    showToast(`Loaded ${session.items.length} items${kindLbl} for ${formatDisplayDate(session.businessDate)}`);
+    showToast(`Loaded ${session.items.length} items${kindLbl} for ${session.shopName} (${formatDisplayDate(session.businessDate)})`);
   }
 
   function isSessionInProgress(sess) {
@@ -417,15 +555,50 @@
       return { ok: false, error: res.error, source: source || "text" };
     }
 
+    const incShopId = res.session.shopId || DEFAULT_FIRST_SHOP_ID;
+    const incShopName = res.session.shopName || getShopName(incShopId);
+    const currentShopId = (screen === "count" && session)
+      ? (session.shopId || activePhoneShopId || DEFAULT_FIRST_SHOP_ID)
+      : (activePhoneShopId || DEFAULT_FIRST_SHOP_ID);
+    const currentShopName = (screen === "count" && session && session.shopName)
+      ? session.shopName
+      : getShopName(currentShopId);
+
+    const failImportError = (msg) => {
+      if (screen === "home") {
+        elHomeError.textContent = msg;
+        elHomeError.classList.remove("hidden");
+      } else {
+        showToast(msg);
+      }
+      return { ok: false, error: msg, source: source || "text" };
+    };
+
+    if (!res.hasExplicitShop) {
+      if (currentShopId !== DEFAULT_FIRST_SHOP_ID) {
+        return failImportError(
+          `Blocked: old-format data has no shop ID and belongs only to ${getShopName(DEFAULT_FIRST_SHOP_ID)}. Switch shop to ${getShopName(DEFAULT_FIRST_SHOP_ID)} first.`
+        );
+      }
+    } else if (incShopId !== currentShopId) {
+      if (screen === "count" || shopExistsInRegistry(incShopId)) {
+        return failImportError(
+          `Wrong shop: this list is for "${incShopName}", but "${currentShopName}" is open. Switch to "${incShopName}" on Home first.`
+        );
+      }
+    }
+
     const targetKind = res.session.kind === "quick-counter" ? "quick-counter" : "closing";
-    const existingTarget = (session && activeSlotKind === targetKind) ? session : loadSessionForKind(targetKind);
+    const existingTarget = (session && activeSlotKind === targetKind && (session.shopId || activePhoneShopId) === incShopId)
+      ? session
+      : loadSessionForKind(targetKind, incShopId);
     const needsWarn = isSessionInProgress(existingTarget);
     if (needsWarn) {
       pendingImportSession = res.session;
       const countedCnt = existingTarget.items.filter((it) => Calc.evaluateEntries(it.entries).counted).length;
       const dateLabel = formatDisplayDate(existingTarget.businessDate);
       const slotLabel = targetKind === "quick-counter" ? "Cashier Cross-Check" : "Stock Counting";
-      elReplaceBody.textContent = `A ${slotLabel} count for ${dateLabel} (${countedCnt} of ${existingTarget.items.length} counted) is already in progress and not exported yet. Keep current counts or replace them?`;
+      elReplaceBody.textContent = `${incShopName}: a ${slotLabel} count for ${dateLabel} (${countedCnt} of ${existingTarget.items.length} counted) is already in progress and not exported yet. Keep current counts or replace them?`;
       elReplaceModal.classList.remove("hidden");
       return { ok: true, needsConfirm: true, source: source || "text" };
     }
@@ -648,13 +821,15 @@
 
   function saveNavState() {
     const k = session && session.kind === "quick-counter" ? "quick-counter" : activeSlotKind;
-    const key = navKeyForKind(k);
+    const sid = (session && session.shopId) || activePhoneShopId || DEFAULT_FIRST_SHOP_ID;
+    const key = navKeyForKind(k, sid);
     if (!session) {
       try { localStorage.removeItem(key); } catch (_) {}
       return;
     }
     captureCurrentScrollTop();
     const payload = {
+      shopId: sid,
       exportId: session.exportId || "",
       businessDate: session.businessDate || "",
       mode: mode === "flow" ? "flow" : "list",
@@ -672,8 +847,9 @@
 
   function readNavObjForKind(kind, sess) {
     if (!sess) return null;
+    const sid = sess.shopId || activePhoneShopId || DEFAULT_FIRST_SHOP_ID;
     try {
-      const raw = localStorage.getItem(navKeyForKind(kind));
+      const raw = localStorage.getItem(navKeyForKind(kind, sid));
       if (!raw) return null;
       const nav = JSON.parse(raw);
       if (!nav || typeof nav !== "object") return null;
@@ -725,18 +901,77 @@
     syncFilterPills();
   }
 
+  function setListTopbarCollapsed(collapsed) {
+    const next = Boolean(collapsed);
+    if (listTopbarCollapsed === next) return;
+    listTopbarCollapsed = next;
+    topbarCollapseLockUntil = performance.now() + 260;
+    if (elListTopbar) {
+      elListTopbar.classList.toggle("is-collapsed", next);
+    }
+  }
+
+  function updateListTopbarCollapseFromScroll() {
+    if (!elListTopbar || !elItemListScroll || screen !== "count" || mode !== "list") {
+      if (elListView) elListView.classList.remove("is-scrolled");
+      setListTopbarCollapsed(false);
+      return;
+    }
+    const st = elItemListScroll.scrollTop;
+    if (elListView) elListView.classList.toggle("is-scrolled", st > 4);
+    if (st <= 2) {
+      topbarCollapseLockUntil = 0;
+      setListTopbarCollapsed(false);
+      return;
+    }
+    const now = performance.now();
+    if (now < topbarCollapseLockUntil) return;
+    const maxScroll = elItemListScroll.scrollHeight - elItemListScroll.clientHeight;
+    if (!listTopbarCollapsed) {
+      if (st >= 64 && maxScroll >= 140) {
+        setListTopbarCollapsed(true);
+      }
+    } else if (st <= 14) {
+      setListTopbarCollapsed(false);
+    }
+  }
+
+  function switchPhoneShop(nextShopId) {
+    const reg = loadShopRegistry();
+    const target = reg.shops.find((s) => s.id === nextShopId);
+    if (!target) return false;
+    if (screen === "count" && session) {
+      captureCurrentScrollTop();
+      saveNavState();
+    }
+    activePhoneShopId = target.id;
+    reg.activeShopId = target.id;
+    saveShopRegistry(reg);
+    pendingImportSession = null;
+    session = loadSessionForKind("closing", activePhoneShopId) || loadSessionForKind("quick-counter", activePhoneShopId);
+    activeSlotKind = (session && session.kind === "quick-counter") ? "quick-counter" : "closing";
+    flowUndoStack = [];
+    loadNavState(activeSlotKind);
+    screen = "home";
+    setListTopbarCollapsed(false);
+    elHomeError.classList.add("hidden");
+    render();
+    return true;
+  }
+
   function goHome() {
     captureCurrentScrollTop();
     saveNavState();
     screen = "home";
+    setListTopbarCollapsed(false);
     elHomeError.classList.add("hidden");
     render();
   }
 
   function resumeCounting(kindOpt) {
     const targetKind = kindOpt || activeSlotKind || "closing";
-    if (!session || activeSlotKind !== targetKind) {
-      const loaded = loadSessionForKind(targetKind);
+    if (!session || activeSlotKind !== targetKind || (session.shopId || DEFAULT_FIRST_SHOP_ID) !== activePhoneShopId) {
+      const loaded = loadSessionForKind(targetKind, activePhoneShopId);
       if (!loaded || !Array.isArray(loaded.items) || loaded.items.length === 0) return;
       activeSlotKind = targetKind;
       session = loaded;
@@ -745,6 +980,7 @@
     }
     if (!session || !Array.isArray(session.items) || session.items.length === 0) return;
     screen = "count";
+    setListTopbarCollapsed(false);
     pendingScrollRestore = true;
     elHomeError.classList.add("hidden");
     render();
@@ -753,7 +989,9 @@
 
   function populateResumeCard(kind, cardEl, dateEl, statsEl, unsavedEl, fillEl, posEl) {
     if (!cardEl) return false;
-    const sess = (session && activeSlotKind === kind) ? session : loadSessionForKind(kind);
+    const sess = (session && activeSlotKind === kind && (session.shopId || DEFAULT_FIRST_SHOP_ID) === activePhoneShopId)
+      ? session
+      : loadSessionForKind(kind, activePhoneShopId);
     const hasSess = Boolean(sess && Array.isArray(sess.items) && sess.items.length > 0);
     cardEl.classList.toggle("hidden", !hasSess);
     if (!hasSess) return false;
@@ -799,8 +1037,41 @@
     return true;
   }
 
+  function renderHomeShopBar() {
+    const reg = loadShopRegistry();
+    const cur = reg.shops.find((s) => s.id === activePhoneShopId) || reg.shops[0];
+    if (cur) activePhoneShopId = cur.id;
+    const hasMultiple = reg.shops.length > 1;
+    if (elHomeShopName) {
+      elHomeShopName.textContent = cur ? cur.name : DEFAULT_FIRST_SHOP_NAME;
+      elHomeShopName.classList.toggle("hidden", hasMultiple);
+    }
+    if (elHomeShopSelect) {
+      if (hasMultiple) {
+        elHomeShopSelect.innerHTML = "";
+        for (const shop of reg.shops) {
+          const opt = document.createElement("option");
+          opt.value = shop.id;
+          opt.textContent = shop.name;
+          elHomeShopSelect.appendChild(opt);
+        }
+        elHomeShopSelect.value = activePhoneShopId;
+        elHomeShopSelect.classList.remove("hidden");
+      } else {
+        elHomeShopSelect.classList.add("hidden");
+      }
+    }
+  }
+
+  if (elHomeShopSelect) {
+    elHomeShopSelect.addEventListener("change", () => {
+      switchPhoneShop(elHomeShopSelect.value);
+    });
+  }
+
   function renderHome() {
     elHomeGreetingTitle.textContent = getGreetingTitle();
+    renderHomeShopBar();
     const hasClosing = populateResumeCard("closing", elHomeResumeCard, elHomeResumeDate, elHomeResumeStats, elHomeResumeUnsaved, elHomeResumeFill, elHomeResumePos);
     const hasQc = populateResumeCard("quick-counter", elHomeQcResumeCard, elHomeQcResumeDate, elHomeQcResumeStats, elHomeQcResumeUnsaved, elHomeQcResumeFill, elHomeQcResumePos);
     elHomeImportTitle.textContent = (hasClosing || hasQc) ? "Load a different file" : "Start stock count";
@@ -811,6 +1082,7 @@
     elScrollPersistTarget.addEventListener("scroll", () => {
       if (screen !== "count" || mode !== "list") return;
       savedScrollTop = elScrollPersistTarget.scrollTop;
+      updateListTopbarCollapseFromScroll();
       clearTimeout(scrollSaveTimer);
       scrollSaveTimer = setTimeout(saveNavState, 100);
     }, { passive: true });
@@ -826,6 +1098,7 @@
     searchQuery = elSearchInput.value.trim().toLowerCase();
     elBtnSearchClear.classList.toggle("hidden", !searchQuery);
     savedScrollTop = 0;
+    setListTopbarCollapsed(false);
     renderList();
     saveNavState();
   });
@@ -834,6 +1107,7 @@
     elSearchInput.value = "";
     searchQuery = "";
     savedScrollTop = 0;
+    setListTopbarCollapsed(false);
     elBtnSearchClear.classList.add("hidden");
     renderList();
     saveNavState();
@@ -846,6 +1120,7 @@
       if (!f || f === activeFilter) return;
       activeFilter = f;
       savedScrollTop = 0;
+      setListTopbarCollapsed(false);
       syncFilterPills();
       renderList();
       saveNavState();
@@ -1339,6 +1614,10 @@
       return;
     }
 
+    const shopLabel = (session && session.shopName) || getShopName((session && session.shopId) || activePhoneShopId);
+    if (elListShopName) elListShopName.textContent = shopLabel;
+    if (elListShopBadge) elListShopBadge.removeAttribute("title");
+
     elListTopbar.classList.remove("hidden");
     elBtnExport.classList.remove("hidden");
     const dateTxt = formatDisplayDate(session.businessDate);
@@ -1356,8 +1635,11 @@
         requestAnimationFrame(() => {
           if (screen === "count" && mode === "list") {
             listScrollEl.scrollTop = targetScroll;
+            updateListTopbarCollapseFromScroll();
           }
         });
+      } else {
+        setListTopbarCollapsed(false);
       }
     }
   }
@@ -1365,6 +1647,10 @@
   function renderFlow(statusOverride) {
     const item = getCurrentFlowItem();
     if (!item || !session) return;
+
+    if (elFlowShopLabel) {
+      elFlowShopLabel.textContent = session.shopName || getShopName(session.shopId || activePhoneShopId);
+    }
 
     const totalItems = session.items.length;
     const countedItems = session.items.filter(it => Calc.evaluateEntries(it.entries).counted).length;
@@ -1553,7 +1839,7 @@
       const listMrpVal = (item.mrp !== null && item.mrp !== undefined && Number.isFinite(Number(item.mrp)) && Number(item.mrp) > 0) ? Number(item.mrp) : null;
       if (listMrpVal !== null) {
         const mrpEl = document.createElement("span");
-        mrpEl.className = "size-tag num";
+        mrpEl.className = "mrp-plain num";
         mrpEl.textContent = `₹${fmtQty(listMrpVal)}`;
         subEl.appendChild(mrpEl);
       }
@@ -1614,6 +1900,14 @@
   }
 
   // ==================== A-Z SIDE SCROLLER (List Mode Only) ====================
+  const azReduceMotionQuery = (typeof window.matchMedia === "function")
+    ? window.matchMedia("(prefers-reduced-motion: reduce)")
+    : null;
+
+  function prefersReducedMotion() {
+    return !!(azReduceMotionQuery && azReduceMotionQuery.matches);
+  }
+
   function getAzIndexKey(rawName) {
     const s = String(rawName || "").trim();
     if (!s) return "#";
@@ -1623,37 +1917,61 @@
     return "#";
   }
 
+  function refreshAzMetrics() {
+    if (!elAzIndex) {
+      azLetterMetrics = [];
+      return;
+    }
+    azLetterMetrics = Array.from(elAzIndex.children).map((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        el,
+        key: el.dataset.letter || "",
+        cy: r.top + r.height * 0.5
+      };
+    });
+  }
+
+  function clearAzWave() {
+    if (azWaveRaf) {
+      cancelAnimationFrame(azWaveRaf);
+      azWaveRaf = 0;
+    }
+    if (elAzIndex) {
+      elAzIndex.classList.remove("is-dragging");
+      elAzIndex.querySelectorAll(".az-letter").forEach((el) => {
+        el.style.transform = "";
+      });
+    }
+  }
+
   function renderAzIndex(hasItems) {
     if (!elAzIndex || !elItemListScroll) return;
-    if (!hasItems) {
+    azActiveKeys = AZ_KEYS.filter((k) => !!azTargetByKey[k]);
+    if (!hasItems || azActiveKeys.length === 0) {
       elAzIndex.classList.add("hidden");
       elItemListScroll.classList.remove("has-az-index");
+      elAzIndex.innerHTML = "";
+      azLetterMetrics = [];
       hideAzBubble(true);
       return;
     }
     elAzIndex.classList.remove("hidden");
     elItemListScroll.classList.add("has-az-index");
-    if (elAzIndex.childElementCount !== AZ_KEYS.length) {
-      const frag = document.createDocumentFragment();
-      AZ_KEYS.forEach((key) => {
-        const span = document.createElement("span");
-        span.className = "az-letter";
-        span.dataset.letter = key;
-        span.textContent = key;
-        span.setAttribute("role", "button");
-        span.setAttribute("aria-label", key === "#" ? "Numbers" : key);
-        frag.appendChild(span);
-      });
-      elAzIndex.innerHTML = "";
-      elAzIndex.appendChild(frag);
-    }
-    Array.from(elAzIndex.children).forEach((el) => {
-      const k = el.dataset.letter;
-      const present = !!azTargetByKey[k];
-      el.classList.toggle("is-empty", !present);
-      el.setAttribute("aria-disabled", present ? "false" : "true");
-      el.classList.toggle("is-active", false);
+    const frag = document.createDocumentFragment();
+    azActiveKeys.forEach((key) => {
+      const span = document.createElement("span");
+      span.className = "az-letter";
+      span.dataset.letter = key;
+      span.textContent = key;
+      span.setAttribute("role", "button");
+      span.setAttribute("tabindex", "0");
+      span.setAttribute("aria-label", key === "#" ? "Numbers" : key);
+      frag.appendChild(span);
     });
+    elAzIndex.innerHTML = "";
+    elAzIndex.appendChild(frag);
+    azLetterMetrics = [];
   }
 
   function hideAzBubble(immediate) {
@@ -1664,17 +1982,31 @@
       if (elAzIndex) {
         elAzIndex.querySelectorAll(".az-letter.is-active").forEach((el) => el.classList.remove("is-active"));
       }
+      clearAzWave();
       azActiveKey = null;
     };
     if (immediate) doHide();
-    else azBubbleTimer = setTimeout(doHide, 450);
+    else azBubbleTimer = setTimeout(doHide, 420);
   }
 
-  function showAzBubble(key) {
+  function positionAzBubble(centerY) {
+    if (!elAzBubble || centerY === null || centerY === undefined) return;
+    const parent = elAzBubble.offsetParent || elListView || document.body;
+    const refRect = parent.getBoundingClientRect();
+    if (!refRect || refRect.height <= 0) return;
+    const bubbleH = elAzBubble.offsetHeight || 52;
+    const minTop = Math.round(bubbleH * 0.5) + 4;
+    const maxTop = Math.max(minTop, Math.round(refRect.height - bubbleH * 0.5 - 4));
+    const topPx = Math.max(minTop, Math.min(maxTop, Math.round(centerY - refRect.top)));
+    elAzBubble.style.top = `${topPx}px`;
+  }
+
+  function showAzBubble(key, centerY) {
     if (!elAzBubble) return;
     clearTimeout(azBubbleTimer);
     elAzBubble.textContent = key;
     elAzBubble.classList.remove("hidden");
+    positionAzBubble(centerY);
     if (elAzIndex) {
       elAzIndex.querySelectorAll(".az-letter").forEach((el) => {
         el.classList.toggle("is-active", el.dataset.letter === key);
@@ -1682,81 +2014,174 @@
     }
   }
 
-  function jumpToAzKey(key) {
+  function applyAzWaveAt(clientY) {
+    if (!elAzIndex) return;
+    if (prefersReducedMotion()) {
+      elAzIndex.querySelectorAll(".az-letter").forEach((el) => {
+        if (el.style.transform) el.style.transform = "";
+      });
+      return;
+    }
+    if (azLetterMetrics.length === 0) refreshAzMetrics();
+    const radius = 60;
+    const maxShift = 16;
+    const maxGrow = 0.32;
+    for (let i = 0; i < azLetterMetrics.length; i++) {
+      const m = azLetterMetrics[i];
+      const dy = Math.abs(clientY - m.cy);
+      if (dy < radius) {
+        const wave = 0.5 * (1 + Math.cos((Math.PI * dy) / radius));
+        const tx = -(wave * maxShift);
+        const sc = 1 + wave * maxGrow;
+        m.el.style.transform = `translate3d(${tx.toFixed(2)}px, 0, 0) scale(${sc.toFixed(3)})`;
+      } else if (m.el.style.transform) {
+        m.el.style.transform = "";
+      }
+    }
+  }
+
+  function jumpToAzKey(key, centerY) {
     const targetLi = azTargetByKey[key];
     if (!targetLi || !elItemListScroll) return false;
-    const targetTop = Math.max(0, targetLi.offsetTop - elItemListScroll.offsetTop);
+    const scrollRect = elItemListScroll.getBoundingClientRect();
+    const liRect = targetLi.getBoundingClientRect();
+    const targetTop = Math.max(0, elItemListScroll.scrollTop + (liRect.top - scrollRect.top));
     elItemListScroll.scrollTop = targetTop;
-    showAzBubble(key);
+    showAzBubble(key, centerY);
     return true;
   }
 
-  function azKeyFromClientY(clientY) {
-    if (!elAzIndex) return null;
+  function azMetricFromClientY(clientY) {
+    if (!elAzIndex || azActiveKeys.length === 0) return null;
+    if (azLetterMetrics.length === 0) refreshAzMetrics();
+    if (azLetterMetrics.length > 0) {
+      let best = azLetterMetrics[0];
+      let bestDist = Math.abs(clientY - best.cy);
+      for (let i = 1; i < azLetterMetrics.length; i++) {
+        const d = Math.abs(clientY - azLetterMetrics[i].cy);
+        if (d < bestDist) {
+          bestDist = d;
+          best = azLetterMetrics[i];
+        }
+      }
+      return best;
+    }
     const rect = elAzIndex.getBoundingClientRect();
     if (!rect || rect.height <= 0) return null;
     const ratio = (clientY - rect.top) / rect.height;
-    const idx = Math.max(0, Math.min(AZ_KEYS.length - 1, Math.floor(ratio * AZ_KEYS.length)));
-    return AZ_KEYS[idx];
+    const idx = Math.max(0, Math.min(azActiveKeys.length - 1, Math.floor(ratio * azActiveKeys.length)));
+    return { key: azActiveKeys[idx], cy: clientY, el: null };
   }
 
   function handleAzPointerAt(clientY) {
-    const key = azKeyFromClientY(clientY);
-    if (!key || key === azActiveKey) return;
-    azActiveKey = key;
-    jumpToAzKey(key);
+    azLastClientY = clientY;
+    const metric = azMetricFromClientY(clientY);
+    if (!metric || !metric.key) return;
+    if (!azWaveRaf) {
+      azWaveRaf = requestAnimationFrame(() => {
+        azWaveRaf = 0;
+        if (azDragging && azLastClientY !== null) {
+          applyAzWaveAt(azLastClientY);
+        }
+      });
+    }
+    const anchorY = Number.isFinite(metric.cy) ? metric.cy : clientY;
+    if (metric.key === azActiveKey) {
+      showAzBubble(metric.key, anchorY);
+      return;
+    }
+    azActiveKey = metric.key;
+    jumpToAzKey(metric.key, anchorY);
+  }
+
+  function startAzDrag(dragMode, clientY) {
+    azDragging = true;
+    azDragMode = dragMode;
+    azActiveKey = null;
+    if (elAzIndex) {
+      elAzIndex.classList.add("is-dragging");
+      refreshAzMetrics();
+    }
+    applyAzWaveAt(clientY);
+    handleAzPointerAt(clientY);
+  }
+
+  function endAzDrag() {
+    if (!azDragging) return;
+    azDragging = false;
+    azDragMode = null;
+    azLastClientY = null;
+    clearAzWave();
+    hideAzBubble(false);
   }
 
   if (elAzIndex) {
+    let lastAzTouchTs = 0;
+    elAzIndex.addEventListener("click", (e) => {
+      if (Date.now() - lastAzTouchTs < 350) return;
+      const cell = e.target && e.target.closest ? e.target.closest(".az-letter") : null;
+      const key = cell ? cell.dataset.letter : null;
+      if (!key) return;
+      const r = cell.getBoundingClientRect();
+      jumpToAzKey(key, r.top + r.height * 0.5);
+      hideAzBubble(false);
+    });
+    elAzIndex.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const cell = e.target && e.target.closest ? e.target.closest(".az-letter") : null;
+      const key = cell ? cell.dataset.letter : null;
+      if (!key) return;
+      e.preventDefault();
+      const r = cell.getBoundingClientRect();
+      jumpToAzKey(key, r.top + r.height * 0.5);
+      hideAzBubble(false);
+    });
     elAzIndex.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch") return;
       if (e.button !== 0 && e.pointerType === "mouse") return;
       e.preventDefault();
       e.stopPropagation();
-      azDragging = true;
-      azActiveKey = null;
+      lastAzTouchTs = Date.now();
       if (typeof elAzIndex.setPointerCapture === "function") {
         try { elAzIndex.setPointerCapture(e.pointerId); } catch (_) {}
       }
-      handleAzPointerAt(e.clientY);
+      startAzDrag("pointer", e.clientY);
     });
     elAzIndex.addEventListener("pointermove", (e) => {
-      if (!azDragging) return;
+      if (e.pointerType === "touch") return;
+      if (!azDragging || azDragMode !== "pointer") return;
       e.preventDefault();
       e.stopPropagation();
       handleAzPointerAt(e.clientY);
     });
-    const endAzDrag = () => {
-      if (!azDragging) return;
-      azDragging = false;
-      hideAzBubble(false);
-    };
-    elAzIndex.addEventListener("pointerup", endAzDrag);
-    elAzIndex.addEventListener("pointercancel", endAzDrag);
-    // Safari touch fallback so dragging the index never scrolls the list/page
+    elAzIndex.addEventListener("pointerup", (e) => {
+      if (e.pointerType === "touch") return;
+      lastAzTouchTs = Date.now();
+      endAzDrag();
+    });
+    elAzIndex.addEventListener("pointercancel", (e) => {
+      if (e.pointerType === "touch") return;
+      endAzDrag();
+    });
+    // iOS 16 Safari touch handlers prevent page scroll/rubber-banding while dragging the A-Z index
     elAzIndex.addEventListener("touchstart", (e) => {
       if (e.touches && e.touches.length) {
         e.preventDefault();
         e.stopPropagation();
-        azDragging = true;
-        azActiveKey = null;
-        handleAzPointerAt(e.touches[0].clientY);
+        lastAzTouchTs = Date.now();
+        startAzDrag("touch", e.touches[0].clientY);
       }
     }, { passive: false });
     elAzIndex.addEventListener("touchmove", (e) => {
+      if (!azDragging) return;
       if (e.touches && e.touches.length) {
         e.preventDefault();
         e.stopPropagation();
         handleAzPointerAt(e.touches[0].clientY);
       }
     }, { passive: false });
-    elAzIndex.addEventListener("touchend", () => {
-      azDragging = false;
-      hideAzBubble(false);
-    });
-    elAzIndex.addEventListener("touchcancel", () => {
-      azDragging = false;
-      hideAzBubble(false);
-    });
+    elAzIndex.addEventListener("touchend", () => { lastAzTouchTs = Date.now(); endAzDrag(); });
+    elAzIndex.addEventListener("touchcancel", () => { endAzDrag(); });
   }
 
   // ==================== PHONE EXPORT (SHARE SHEET + DOWNLOAD FALLBACK) ====================
@@ -1764,10 +2189,14 @@
     if (!session) return null;
     const nowIso = new Date().toISOString();
     const isQc = session.kind === "quick-counter" || !!session.hideExpectedStock;
+    const shopId = session.shopId || activePhoneShopId || DEFAULT_FIRST_SHOP_ID;
+    const shopName = session.shopName || getShopName(shopId);
     return {
       format: "shop-ledger-count",
       formatVersion: 1,
       kind: isQc ? "quick-counter" : "closing",
+      shopId,
+      shopName,
       hideExpectedStock: isQc,
       exportId: session.exportId,
       businessDate: session.businessDate,
@@ -1807,7 +2236,11 @@
     const payload = buildExportPayload();
     if (!payload) return { ok: false, method: "none" };
     const jsonStr = JSON.stringify(payload, null, 2);
-    const filename = `stock-count-done-${payload.businessDate}.json`;
+    const shopSlug = String(payload.shopName || DEFAULT_FIRST_SHOP_NAME)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "shop";
+    const filename = `stock-count-done-${shopSlug}-${payload.businessDate}.json`;
 
     let usedMethod = "download";
     let sharedOk = false;
@@ -1884,9 +2317,17 @@
   });
 
   // ==================== PWA OFFLINE INSTALL & SERVICE WORKER ====================
+  function isPwaInstalled() {
+    return Boolean(
+      (window.matchMedia && (window.matchMedia("(display-mode: standalone)").matches || window.matchMedia("(display-mode: minimal-ui)").matches))
+      || window.navigator.standalone === true
+    );
+  }
+
   function setInstallButtonsVisible(show) {
-    elBtnInstall.classList.toggle("hidden", !show);
-    if (elBtnHomeInstall) elBtnHomeInstall.classList.toggle("hidden", !show);
+    const visible = Boolean(show) && !isPwaInstalled();
+    if (elBtnInstall) elBtnInstall.classList.add("hidden");
+    if (elBtnHomeInstall) elBtnHomeInstall.classList.toggle("hidden", !visible);
   }
 
   async function handleInstallClick() {
@@ -1911,7 +2352,7 @@
     showToast("Installed for offline use");
   });
 
-  elBtnInstall.addEventListener("click", handleInstallClick);
+  if (elBtnInstall) elBtnInstall.addEventListener("click", handleInstallClick);
   if (elBtnHomeInstall) elBtnHomeInstall.addEventListener("click", handleInstallClick);
 
   if ("serviceWorker" in navigator) {
@@ -1928,8 +2369,18 @@
     getSession: () => session,
     getKind: () => activeSlotKind,
     getSessionForKind: loadSessionForKind,
+    getActiveShopId: () => activePhoneShopId,
+    getShops: () => loadShopRegistry().shops,
+    switchShop: switchPhoneShop,
     getScreen: () => screen,
     getMode: () => mode,
+    getAzKeys: () => azActiveKeys.slice(),
+    isTopbarCollapsed: () => listTopbarCollapsed,
+    setScrollTop: (y) => {
+      if (!elItemListScroll) return;
+      elItemListScroll.scrollTop = y;
+      updateListTopbarCollapseFromScroll();
+    },
     goHome,
     resumeCounting,
     parseAndValidateImport,
@@ -2085,7 +2536,8 @@
 
   // Boot
   initInteractiveOwls();
-  session = loadSessionForKind("closing") || loadSessionForKind("quick-counter");
+  activePhoneShopId = loadShopRegistry().activeShopId;
+  session = loadSessionForKind("closing", activePhoneShopId) || loadSessionForKind("quick-counter", activePhoneShopId);
   activeSlotKind = (session && session.kind === "quick-counter") ? "quick-counter" : "closing";
   loadNavState(activeSlotKind);
   screen = "home";
