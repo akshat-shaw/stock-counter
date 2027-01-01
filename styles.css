@@ -267,7 +267,7 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 12px;
   border-radius: var(--radius);
   border: 1px solid var(--hairline-strong);
@@ -293,7 +293,7 @@ html, body {
 }
 
 .btn-compact {
-  min-height: 32px;
+  min-height: 44px;
   padding: 0 9px;
   font-size: 12.5px;
   gap: 4px;
@@ -326,8 +326,9 @@ html, body {
 }
 
 .btn-icon {
-  width: 36px;
-  min-width: 36px;
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
 }
 
@@ -381,8 +382,8 @@ html:not([data-theme="dark"]) .icon-sun {
 
 .search-input {
   width: 100%;
-  height: 40px;
-  padding: 0 36px 0 36px;
+  height: 44px;
+  padding: 0 44px 0 36px;
   border-radius: var(--radius);
   border: 1px solid var(--hairline-strong);
   background: var(--surface);
@@ -405,12 +406,12 @@ html:not([data-theme="dark"]) .icon-sun {
 
 .search-clear {
   position: absolute;
-  right: 6px;
-  width: 28px;
-  height: 28px;
+  right: 0;
+  width: 44px;
+  height: 44px;
   border-radius: var(--pill);
   border: none;
-  background: var(--hl);
+  background: transparent;
   color: var(--accent-text);
   display: flex;
   align-items: center;
@@ -448,7 +449,8 @@ html[data-theme="dark"] .search-clear {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 30px;
+  min-height: 44px;
+  height: auto;
   padding: 0 9px;
   border-radius: var(--pill);
   border: 1px solid var(--hairline-strong);
@@ -1382,7 +1384,7 @@ html[data-theme="dark"] .btn-card-warm {
 }
 
 .modal-actions-stack .btn {
-  min-height: 42px;
+  min-height: 44px;
   font-size: 14px;
 }
 
@@ -1693,10 +1695,10 @@ html[data-theme="dark"] .btn-card-warm {
   flex: 0 0 auto;
 }
 .topbar-util #btn-theme {
-  width: 40px;
-  min-width: 40px;
-  height: 40px;
-  min-height: 40px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
 }
 
 /* Quiet Shop Icon + Name (matching Suite Option A, zero nested boxes) */
@@ -1834,7 +1836,7 @@ html[data-theme="dark"] .home-shop-select {
 .topbar.topbar-list .topbar-actions .btn {
   flex: 1 1 0;
   min-width: 0;
-  min-height: 40px;
+  min-height: 44px;
   width: auto;
   padding: 0 8px;
   gap: 5px;
@@ -1900,19 +1902,20 @@ html[data-theme="dark"] .home-shop-select {
   gap: 5px;
 }
 .search-input {
-  height: 36px;
+  height: 44px;
   font-size: 15px;
 }
 .filter-pills {
   gap: 5px;
 }
 .filter-pill {
-  height: 28px;
+  min-height: 44px;
+  height: auto;
   padding: 4px 5px;
   font-size: 12px;
 }
 .transfer-row .btn {
-  min-height: 38px;
+  min-height: 44px;
   font-size: 13px;
 }
 .item-list-scroll {
@@ -1949,24 +1952,25 @@ html[data-theme="dark"] .home-shop-select {
   .topbar.topbar-list .topbar-actions .btn,
   .topbar-util #btn-install,
   .topbar-util #btn-theme {
-    min-height: 38px;
-    height: 38px;
+    min-height: 44px;
+    height: 44px;
   }
   .list-controls {
     padding: 5px calc(12px + var(--safe-right)) 5px calc(12px + var(--safe-left));
     gap: 4px;
   }
   .search-input {
-    height: 34px;
+    height: 44px;
     font-size: 14px;
   }
   .filter-pill {
+    min-height: 44px;
     padding: 4px 6px;
     font-size: 12px;
   }
   .transfer-row .btn {
-    min-height: 36px;
-    height: 36px;
+    min-height: 44px;
+    height: 44px;
     font-size: 13px;
   }
   .az-letter {
